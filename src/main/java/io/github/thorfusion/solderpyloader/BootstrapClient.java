@@ -15,12 +15,18 @@ final class BootstrapClient implements ManifestSource {
     private static final int CONNECT_TIMEOUT_MILLIS = 15_000;
     private static final int READ_TIMEOUT_MILLIS = 30_000;
     private static final int MAX_JSON_BYTES = 16 * 1024 * 1024;
-    private static final String USER_AGENT = "solderpy-loader/0.3.4";
+    private static final String USER_AGENT = "solderpy-loader/0.3.5";
 
     private final LoaderConfig config;
+    private final String clientId;
 
     BootstrapClient(LoaderConfig config) {
+        this(config, config.clientId);
+    }
+
+    BootstrapClient(LoaderConfig config, String clientId) {
         this.config = config;
+        this.clientId = clientId;
     }
 
     public void verifyCapability() throws LoaderException {
@@ -50,7 +56,7 @@ final class BootstrapClient implements ManifestSource {
         }
     }
 
-    private URI manifestUri(String installedBuild) throws LoaderException {
+    private URI manifestUri(String installedBuild, boolean explicitOwnership) throws LoaderException {
         StringBuilder url = new StringBuilder(config.apiUri.toASCIIString());
         url.append("modpack/").append(encode(config.modpack))
             .append('/').append(encode(config.build)).append("/bootstrap")
@@ -59,14 +65,14 @@ final class BootstrapClient implements ManifestSource {
         if (config.platform != null) {
             url.append("&platform=").append(encode(config.platform));
         }
-        if (config.launcherOwnedMemberships != null) {
+        if (explicitOwnership || config.launcherOwnedMemberships != null) {
             url.append("&ownership=explicit");
         }
         if (installedBuild != null) {
             url.append("&from=").append(encode(installedBuild));
         }
-        if (config.clientId != null) {
-            url.append("&cid=").append(encode(config.clientId));
+        if (clientId != null) {
+            url.append("&cid=").append(encode(clientId));
         }
 
         return URI.create(url.toString());
@@ -74,14 +80,20 @@ final class BootstrapClient implements ManifestSource {
 
     public ManifestResponse fetchManifest(String installedBuild, String etag) throws LoaderException {
         boolean compare = installedBuild != null && !installedBuild.isEmpty();
-        Response response = get(manifestUri(compare ? installedBuild : null), etag, MAX_JSON_BYTES);
+        Response response = get(manifestUri(compare ? installedBuild : null, false), etag, MAX_JSON_BYTES);
         if (response.status == HttpURLConnection.HTTP_NOT_MODIFIED) {
             return ManifestResponse.notModified();
         }
-        if (compare && response.status == HttpURLConnection.HTTP_NOT_FOUND) {
-            // A deleted or hidden comparison build can return 404 even when the
-            // requested channel still exists. The full manifest has its own ETag.
-            response = get(manifestUri(null), null, MAX_JSON_BYTES);
+        if (compare && (response.status == HttpURLConnection.HTTP_NOT_FOUND ||
+            isTechnicManifestError(response))) {
+            // A hidden or invalid comparison build need not invalidate the current build.
+            response = get(manifestUri(null, false), null, MAX_JSON_BYTES);
+        }
+        boolean zipFallback = isTechnicManifestError(response);
+        if (zipFallback) {
+            // Older solder.py releases reject Technic-owned mods without a raw JAR MD5.
+            // Ask for the signed full graph with ownership left to this client.
+            response = get(manifestUri(null, true), null, MAX_JSON_BYTES);
         }
         if (response.status != HttpURLConnection.HTTP_OK) {
             throw statusError("Bootstrap manifest", response);
@@ -89,18 +101,35 @@ final class BootstrapClient implements ManifestSource {
         try {
             JsonObject signedManifest =
                 JsonSupport.GSON.fromJson(response.body, JsonObject.class);
-            ManifestVerifier.verify(signedManifest, config.manifestVerification);
-            BootstrapManifest manifest =
-                JsonSupport.GSON.fromJson(signedManifest, BootstrapManifest.class);
-            if (manifest == null) {
-                throw new LoaderException("Bootstrap manifest response is empty");
+            BootstrapManifest manifest = verifiedManifest(signedManifest, zipFallback);
+            if (zipFallback) {
+                LoaderLog.info("Using signed Solder ZIPs for Technic mods without raw JAR hashes");
             }
-            manifest.validate(config.modpack, config.target, config.source);
             return ManifestResponse.modified(
-                manifest, signedManifest, validEtag(response.etag));
+                manifest, signedManifest, zipFallback ? null : validEtag(response.etag), zipFallback);
         } catch (JsonParseException e) {
             throw new LoaderException("Bootstrap manifest returned invalid JSON", e);
         }
+    }
+
+    private boolean isTechnicManifestError(Response response) {
+        return response.status == 422 && "client".equals(config.target) &&
+            "technic".equals(config.platform) && config.launcherOwnedMemberships == null &&
+            response.body.contains("Invalid bootstrap manifest data");
+    }
+
+    private BootstrapManifest verifiedManifest(JsonObject signed, boolean zipFallback) throws LoaderException {
+        ManifestVerifier.verify(signed, config.manifestVerification);
+        BootstrapManifest manifest = JsonSupport.GSON.fromJson(signed, BootstrapManifest.class);
+        manifest.validate(config.modpack, config.target, config.source);
+        if (zipFallback) {
+            if (!"client".equals(config.target) || !"technic".equals(config.platform) ||
+                config.launcherOwnedMemberships != null || !manifest.applyTechnicZipFallback()) {
+                throw new LoaderException("Bootstrap manifest request failed with HTTP 422. " +
+                    "The signed manifest has no required ZIP-only Technic mods.");
+            }
+        }
+        return manifest;
     }
 
     @Override
@@ -124,20 +153,18 @@ final class BootstrapClient implements ManifestSource {
             }
             next.signedManifest = previous.signedManifest.deepCopy();
             next.etag = previous.etag;
+            next.technicZipFallback = previous.technicZipFallback;
             return cached;
         }
         next.signedManifest = response.signedManifest.deepCopy();
         next.etag = response.etag;
+        next.technicZipFallback = response.technicZipFallback;
         return response.manifest;
     }
 
     @Override
     public BootstrapManifest previousManifest(InstalledState previous) throws LoaderException {
-        ManifestVerifier.verify(previous.signedManifest, config.manifestVerification);
-        BootstrapManifest manifest = JsonSupport.GSON.fromJson(
-            previous.signedManifest, BootstrapManifest.class);
-        manifest.validate(config.modpack, config.target, config.source);
-        return manifest;
+        return verifiedManifest(previous.signedManifest, previous.technicZipFallback);
     }
 
     private static Response get(URI uri, String etag, int maxBytes) throws LoaderException {
@@ -159,6 +186,11 @@ final class BootstrapClient implements ManifestSource {
             return new Response(status, new String(bytes, StandardCharsets.UTF_8),
                 connection.getHeaderField("ETag"));
         } catch (IOException e) {
+            if (uri.getRawQuery() != null && uri.getRawQuery().contains("&cid=")) {
+                // The exception itself may include the complete URL in debug traces.
+                throw new LoaderException("HTTP request failed for " + uri.getPath() +
+                    " (" + e.getClass().getSimpleName() + ")");
+            }
             throw new LoaderException("HTTP request failed for " + uri, e);
         } finally {
             if (connection != null) {
@@ -198,8 +230,9 @@ final class BootstrapClient implements ManifestSource {
         return value;
     }
 
-    private static LoaderException statusError(String operation, Response response) {
-        String body = response.body == null ? "" : response.body.trim();
+    private LoaderException statusError(String operation, Response response) {
+        // Some proxies echo the request URL in their error pages.
+        String body = clientId != null || response.body == null ? "" : response.body.trim();
         if (body.length() > 500) {
             body = body.substring(0, 500) + "...";
         }
@@ -212,24 +245,27 @@ final class BootstrapClient implements ManifestSource {
         final BootstrapManifest manifest;
         final JsonObject signedManifest;
         final String etag;
+        final boolean technicZipFallback;
 
         private ManifestResponse(
-            boolean notModified, BootstrapManifest manifest, JsonObject signedManifest, String etag) {
+            boolean notModified, BootstrapManifest manifest, JsonObject signedManifest, String etag,
+            boolean technicZipFallback) {
 
             this.notModified = notModified;
             this.manifest = manifest;
             this.signedManifest = signedManifest;
             this.etag = etag;
+            this.technicZipFallback = technicZipFallback;
         }
 
         static ManifestResponse notModified() {
-            return new ManifestResponse(true, null, null, null);
+            return new ManifestResponse(true, null, null, null, false);
         }
 
         static ManifestResponse modified(
-            BootstrapManifest manifest, JsonObject signedManifest, String etag) {
+            BootstrapManifest manifest, JsonObject signedManifest, String etag, boolean technicZipFallback) {
 
-            return new ManifestResponse(false, manifest, signedManifest, etag);
+            return new ManifestResponse(false, manifest, signedManifest, etag, technicZipFallback);
         }
     }
 

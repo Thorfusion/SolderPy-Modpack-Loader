@@ -13,7 +13,7 @@ public final class FileOnlyArtifactProbe {
 
     public static void main(String[] args) throws Exception {
         for (String name : new String[] {"BootstrapClient", "BootstrapClient$ManifestResponse",
-            "ManifestVerifier", "ManifestSource$ManifestResponse"}) {
+            "ManifestVerifier", "ManifestSource$ManifestResponse", "TechnicClientId"}) {
             try {
                 Class.forName("io.github.thorfusion.solderpyloader." + name);
                 throw new AssertionError("The file-only JAR contains API implementation: " + name);

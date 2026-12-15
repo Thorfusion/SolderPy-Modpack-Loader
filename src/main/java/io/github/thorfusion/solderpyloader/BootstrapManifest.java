@@ -267,6 +267,38 @@ final class BootstrapManifest {
         }
     }
 
+    // Older Technic delivery lists every ungrouped required package. Keep verified
+    // JARs and content archives with Technic, and stage ZIP-only mods via the Loader.
+    boolean applyTechnicZipFallback() {
+        Set<Long> required = new HashSet<Long>(selectionPolicy.requiredMemberships);
+        Set<Long> nativeIds = new HashSet<Long>();
+        boolean hasZipMod = false;
+        for (Package item : packages) {
+            if (!item.bootstrapManaged || !required.contains(item.membershipId) ||
+                item.selection.state != 0 || item.selection.groupKey != null ||
+                item.selection.groupId != null) {
+                continue;
+            }
+            if ("MOD".equals(item.packageType()) && "solder_zip".equals(item.download.format)) {
+                hasZipMod = true;
+            } else {
+                nativeIds.add(item.membershipId);
+            }
+        }
+        if (!hasZipMod) {
+            return false;
+        }
+        for (Package item : packages) {
+            if (nativeIds.contains(item.membershipId)) {
+                item.installOwner = "launcher";
+                item.bootstrapManaged = false;
+            }
+        }
+        selectionPolicy.requiredMemberships.removeAll(nativeIds);
+        selectionPolicy.defaultMemberships.removeAll(nativeIds);
+        return true;
+    }
+
     void applyConfiguredOwnership(List<Long> launcherMemberships)
         throws LoaderException {
         if (launcherMemberships == null) {

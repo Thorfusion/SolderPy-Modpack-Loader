@@ -112,6 +112,7 @@ tasks.register('fileOnlyJar', ShadowJar) {
     from(sourceSets.main.output) {
         exclude 'io/github/thorfusion/solderpyloader/LoaderDistribution.class'
         exclude 'io/github/thorfusion/solderpyloader/BootstrapClient*.class'
+        exclude 'io/github/thorfusion/solderpyloader/TechnicClientId*.class'
         exclude 'io/github/thorfusion/solderpyloader/ManifestVerifier*.class'
     }
     from sourceSets.fileOnly.output

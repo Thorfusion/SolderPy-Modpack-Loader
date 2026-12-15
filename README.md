@@ -298,7 +298,7 @@ Use the universal JAR with the existing configuration:
 | `platform` | `null` | `modrinth`, `curseforge`, `prism`, or `technic` when the platform already owns some files |
 | `launcherOwnedMemberships` | `null` | Exact build membership IDs installed by a generated native export; `[]` explicitly means none |
 | `manifestVerification` | Required in API mode; optional locally in the universal JAR | Public ECDSA verification key pinned by the generated export; rejected by the file-only JAR |
-| `clientId` | `null` | Non-secret Solder client UUID (`cid`) for a private pack |
+| `clientId` | `null` | Local Solder client UUID override for a private pack or build. Technic clients can use the launcher's per-pack sharing preference |
 | `bootstrapJava` | `null` | Java home or executable used only by the bootstrap worker |
 | `bootstrapJavaMajor` | `25` | Preferred automatically detected worker Java major |
 | `failOpen` | `false` | Allows launch after an update failure only when the previous installation passes the configured integrity checks |
@@ -340,8 +340,36 @@ in `launcherOwnedMemberships`. A non-null list overrides inferred ownership
 and requests `ownership=explicit` in API mode. Do not copy these build-local
 IDs between builds. An empty list makes every non-ignored package Loader-owned.
 
-With Technic delivery, Technic installs ungrouped required client packages.
-The loader handles advanced groups even when a choice has basic state `0`.
+### Technic private builds
+
+For a published private build, assign the launcher's **Client ID** to the
+modpack in solder.py. Enable **Send launcher client ID to this pack's Solder
+server** in Technic's modpack options. Leave `clientId` unset in the shared
+pack configuration. Each installation has its own UUID.
+
+Starting with 0.3.5, the universal loader reads Technic's `settings.json`
+only for eligible API clients. It checks the pack's opt-in and installation
+directory in `installedPacks` and matches the slug and Solder API URL in
+`assets/packs/<slug>/cache.json`. This works for both Technic delivery modes.
+Missing or mismatched metadata leaves the request anonymous. A local
+`clientId` takes precedence. The loader sends `cid` only on manifest requests
+and keeps the detected UUID out of the saved configuration and installation
+state. Servers and local snapshots never look up a launcher ID.
+
+### Technic file ownership
+
+With Technic delivery, Technic installs ungrouped required client packages
+except for mods without a valid raw JAR MD5. The loader installs those mods
+from their signed Solder ZIP entries, verifies the archive MD5 and records
+each extracted file, including bundles containing several JARs. It also
+handles advanced groups even when a choice has basic state `0`.
+
+Older solder.py servers can return HTTP 422 for those ZIP-only mods. On a
+Technic client using automatic ownership, the loader can request the complete
+signed manifest with `ownership=explicit`. It applies this fallback only
+when the verified manifest contains a required ungrouped ZIP-only mod.
+Normal Technic-owned JARs keep their verification checks.
+
 Technic's client settings do not assign ownership on a dedicated server.
 Provider file names are never used to recognize launcher-owned mods.
 The first verification locates them by the raw-JAR MD5 values supplied by the

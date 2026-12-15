@@ -35,7 +35,7 @@ final class LoaderDistribution {
 
         return config.isFileBased()
             ? new LocalManifestClient(paths.gameDirectory(), config)
-            : new BootstrapClient(config);
+            : new BootstrapClient(config, TechnicClientId.resolve(config, paths.gameDirectory()));
     }
 
     private static URI normalizeApiUri(String value) {

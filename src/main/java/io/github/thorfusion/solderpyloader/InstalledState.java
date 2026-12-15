@@ -33,6 +33,7 @@ final class InstalledState {
     String build;
     String manifestHash;
     String etag;
+    boolean technicZipFallback;
     BootstrapManifest manifest;
     JsonObject signedManifest;
     List<Long> selectedMemberships;

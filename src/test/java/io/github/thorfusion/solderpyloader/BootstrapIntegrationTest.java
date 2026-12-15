@@ -6,6 +6,7 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -23,15 +24,159 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BootstrapIntegrationTest {
     @TempDir Path gameDirectory;
+
+    @Test
+    void technicPrivateBuildUsesOptInOnlyForManifestsAndRecoversZipOnlyMods() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        int port = server.getAddress().getPort();
+        String api = "http://127.0.0.1:" + port + "/api/";
+        String id = TechnicClientIdTest.ID;
+        Path game = gameDirectory.resolve("modpacks/pack");
+        RuntimePaths paths = new RuntimePaths(game, game.resolve("mods/loader.jar"));
+        KeyPair key = ManifestSigningTestSupport.keyPair();
+        TechnicClientIdTest.write(gameDirectory.resolve("settings.json"),
+            "{\"directory\":\"portable\",\"clientId\":\"" + id + "\"}");
+        TechnicClientIdTest.installed(gameDirectory, "%MODPACKS%\\pack", "true");
+        TechnicClientIdTest.cache(gameDirectory, api);
+        TechnicClientIdTest.write(paths.configFile(), "{\"api\":\"" + api +
+            "\",\"modpack\":\"pack\",\"target\":\"client\",\"platform\":\"technic\"," +
+            "\"manifestVerification\":" + ManifestSigningTestSupport.configurationJson(key) + "}");
+        byte[] nativeJar = "native".getBytes(StandardCharsets.UTF_8);
+        Files.createDirectories(game.resolve("mods"));
+        Files.write(game.resolve("mods/renamed.jar"), nativeJar);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+            for (String name : Arrays.asList("core", "planets")) {
+                zip.putNextEntry(new ZipEntry("mods/" + name + ".jar"));
+                zip.write(name.getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+        }
+        byte[] archive = bytes.toByteArray();
+        BootstrapManifest release = manifest(port, nativeJar);
+        BootstrapManifest.Package ordinary = release.packages.get(0);
+        ordinary.modtype = "MOD";
+        BootstrapManifest.Package bundle = manifest(port, archive).packages.get(0);
+        bundle.name = "bundle";
+        bundle.modtype = "MOD";
+        bundle.membershipId = 3;
+        bundle.download.format = "solder_zip";
+        bundle.download.url = "http://127.0.0.1:" + port + "/bundle.zip";
+        bundle.download.path = null;
+        bundle.download.extractTo = ".";
+        release.packages = Arrays.asList(ordinary, bundle);
+        release.selectionPolicy.requiredMemberships.addAll(Arrays.asList(2L, 3L));
+        release.selectionPolicy.defaultMemberships.addAll(Arrays.asList(2L, 3L));
+        byte[] signed = ManifestSigningTestSupport.jsonBytes(ManifestSigningTestSupport.sign(
+            JsonSupport.GSON.toJsonTree(release).getAsJsonObject(), key));
+        List<String> requests = Collections.synchronizedList(new ArrayList<String>());
+        FixtureHandler fixture = new FixtureHandler(nativeJar, signed);
+        server.createContext("/", exchange -> {
+            URI uri = exchange.getRequestURI();
+            requests.add(uri.toString());
+            if (uri.getPath().endsWith("/bootstrap") && !uri.getQuery().contains("cid=" + id)) {
+                FixtureHandler.send(exchange, 404, "text/plain", new byte[0]);
+            } else if (uri.getPath().endsWith("/bootstrap") && !uri.getQuery().contains("ownership=explicit")) {
+                FixtureHandler.send(exchange, 422, "application/json",
+                    "{\"error\":\"Invalid bootstrap manifest data\"}".getBytes(StandardCharsets.UTF_8));
+            } else if ("/bundle.zip".equals(uri.getPath())) {
+                FixtureHandler.send(exchange, 200, "application/zip", archive);
+            } else {
+                fixture.handle(exchange);
+            }
+        });
+        server.start();
+        try {
+            LoaderConfig config = LoaderConfig.load(paths.configFile());
+            new BootstrapEngine(paths, config).run();
+            String endpoint = "/api/modpack/pack/recommended/bootstrap?target=client&source=hybrid&platform=technic";
+            assertEquals(Arrays.asList("/api/", endpoint + "&cid=" + id,
+                endpoint + "&ownership=explicit&cid=" + id, "/bundle.zip"), requests);
+            assertNull(config.clientId);
+            assertArrayEquals(nativeJar, Files.readAllBytes(game.resolve("mods/renamed.jar")));
+            assertFalse(Files.exists(game.resolve("mods/example-1.0.jar")));
+            for (String name : Arrays.asList("core", "planets")) {
+                assertArrayEquals(name.getBytes(StandardCharsets.UTF_8),
+                    Files.readAllBytes(game.resolve("mods/" + name + ".jar")));
+            }
+            InstalledState state = InstalledState.load(paths.dataDirectory());
+            assertTrue(state.technicZipFallback);
+            assertEquals(2, state.receipts.get("bundle").files.size());
+            assertFalse(JsonSupport.GSON.toJson(state).contains(id));
+            BootstrapManifest cached = LoaderDistribution.manifestSource(paths, config).previousManifest(state);
+            assertEquals("launcher", cached.packages.get(0).installOwner);
+            assertEquals(Collections.singletonList(3L), cached.selectionPolicy.requiredMemberships);
+            requests.clear();
+            new BootstrapEngine(paths, config).run();
+            assertTrue(requests.contains(endpoint + "&from=1.0&cid=" + id));
+            assertFalse(requests.contains("/bundle.zip"));
+            TechnicClientIdTest.installed(gameDirectory, "%MODPACKS%\\pack", "false");
+            requests.clear();
+            // Exercise the API directly on denial so the desktop test suite never opens an error dialog.
+            ManifestSource anonymous = LoaderDistribution.manifestSource(paths, config);
+            LoaderException denied = assertThrows(LoaderException.class,
+                () -> anonymous.load(state, new InstalledState(), true));
+            assertTrue(denied.getMessage().contains("HTTP 404"));
+            assertFalse(requests.toString().contains(id));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void technicRetryRequiresVerifiedZipModAndKeepsClientIdOutOfErrors() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        int port = server.getAddress().getPort();
+        KeyPair key = ManifestSigningTestSupport.keyPair();
+        byte[] noZip = ManifestSigningTestSupport.jsonBytes(ManifestSigningTestSupport.sign(
+            JsonSupport.GSON.toJsonTree(manifest(port, new byte[]{1})).getAsJsonObject(), key));
+        AtomicInteger requests = new AtomicInteger();
+        server.createContext("/", exchange -> {
+            requests.incrementAndGet();
+            if (exchange.getRequestURI().getQuery().contains("ownership=explicit")) {
+                FixtureHandler.send(exchange, 200, "application/json", noZip);
+            } else {
+                FixtureHandler.send(exchange, 422, "application/json",
+                    ("{\"error\":\"Invalid bootstrap manifest data\",\"url\":\"" +
+                        exchange.getRequestURI() + "\"}").getBytes(StandardCharsets.UTF_8));
+            }
+        });
+        server.start();
+        try {
+            LoaderConfig config = new LoaderConfig();
+            config.apiUri = URI.create("http://127.0.0.1:" + port + "/api/");
+            config.modpack = "pack";
+            config.clientId = TechnicClientIdTest.ID;
+            config.target = "client";
+            config.manifestVerification = ManifestSigningTestSupport.configuration(key);
+            BootstrapClient client = new BootstrapClient(config);
+            LoaderException error = assertThrows(LoaderException.class, () -> client.fetchManifest(null, null));
+            assertEquals(1, requests.get());
+            assertFalse(error.getMessage().contains(config.clientId));
+            config.platform = "technic";
+            error = assertThrows(LoaderException.class, () -> client.fetchManifest(null, null));
+            assertEquals(3, requests.get());
+            assertTrue(error.getMessage().contains("HTTP 422"));
+            config.manifestVerification = ManifestSigningTestSupport.configuration(
+                ManifestSigningTestSupport.keyPair());
+            error = assertThrows(LoaderException.class, () -> client.fetchManifest(null, null));
+            assertTrue(error.getMessage().contains("signature"));
+        } finally {
+            server.stop(0);
+        }
+    }
 
     @Test
     void apiSourceReverifiesCachedManifestsBeforeUsingNotModifiedResponses() throws Exception {
