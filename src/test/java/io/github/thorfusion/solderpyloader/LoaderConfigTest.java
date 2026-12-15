@@ -33,6 +33,30 @@ class LoaderConfigTest {
     }
 
     @Test
+    void acceptsDottedExportSlugsAndLegacySlugs() throws Exception {
+        Path file = temporary.resolve("loader.json");
+        for (String slug : new String[] {"example.pack-1_7", "1." + repeat('a', 253), "_pack", "-pack"}) {
+            for (String source : new String[] {"\"api\":\"https://example.com/api/\"", "\"manifest\":{}"}) {
+                Files.write(file, ("{\"modpack\":\"" + slug + "\"," + source + "}")
+                    .getBytes(StandardCharsets.UTF_8));
+                assertEquals(slug, LoaderConfig.load(file).modpack);
+            }
+        }
+    }
+
+    @Test
+    void rejectsUnsafeOrOversizedDottedExportSlugs() throws Exception {
+        Path file = temporary.resolve("loader.json");
+        for (String slug : new String[] {
+            ".", "..", ".hidden", "a/../b", "a\\b", "a%2Fb", "a." + repeat('b', 254)
+        }) {
+            Files.write(file, ("{\"modpack\":" + JsonSupport.GSON.toJson(slug) + ",\"manifest\":{}}")
+                .getBytes(StandardCharsets.UTF_8));
+            assertThrows(LoaderException.class, () -> LoaderConfig.load(file), slug);
+        }
+    }
+
+    @Test
     void rejectsAmbiguousOrMissingManifestSources() throws Exception {
         Path file = temporary.resolve("ambiguous.json");
         for (String fields : new String[] {

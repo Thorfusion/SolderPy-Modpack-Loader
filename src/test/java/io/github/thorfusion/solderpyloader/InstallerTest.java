@@ -4,6 +4,8 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -152,8 +154,11 @@ class InstallerTest {
         assertTrue(installer.isInstalledStateIntact(
             Collections.singletonList(item), previous));
 
-        installer.reconcile(
-            Collections.singletonList(item), previous, new InstalledState());
+        previous.build = "1.0";
+        InstalledState next = new InstalledState();
+        next.build = "2.0";
+        installer.reconcile(Collections.singletonList(item),
+            Collections.singletonList(item), previous, next, true);
 
         assertArrayEquals(userContents, Files.readAllBytes(edited));
         assertFalse(Files.exists(removed));
@@ -270,6 +275,39 @@ class InstallerTest {
         assertEquals("mods/renamed-again.jar",
             refreshed.launcherFileMetadata.get(launcher.download.md5).path);
         assertTrue(Files.isRegularFile(userMod));
+    }
+
+    @Test
+    void verifiedNativePathSurvivesAnOwnershipAndSlugChange() throws Exception {
+        String relative = "mods/provider.jar";
+        Path file = gameDirectory.resolve(relative);
+        Files.createDirectories(file.getParent());
+        byte[] content = "verified".getBytes(StandardCharsets.UTF_8);
+        Files.write(file, content);
+        String hash = md5(content);
+        BootstrapManifest.Package launcher = jarPackage("new-name", "1", "mods/new-name.jar", hash);
+        launcher.installOwner = "launcher";
+        launcher.bootstrapManaged = false;
+        InstalledState previous = new InstalledState();
+        previous.build = "1";
+        previous.receipts.put("old-name", new InstalledState.Receipt(
+            "old-name", "1", hash, "jar:" + relative, Collections.singletonList(relative),
+            Collections.singletonMap(relative, hash)));
+        InstalledState next = new InstalledState();
+        next.build = "2";
+        Installer installer = new Installer(gameDirectory, gameDirectory.resolve(".solderpy-loader"),
+            new LoaderConfig.Limits());
+        installer.reconcile(Collections.emptyList(), Collections.singletonList(launcher),
+            previous, next, true);
+        assertTrue(next.receipts.isEmpty());
+        assertArrayEquals(content, Files.readAllBytes(file));
+
+        BootstrapManifest.Package conflict = jarPackage("old-name", "1", relative, hash);
+        RecoverableBootstrapException error = assertThrows(RecoverableBootstrapException.class,
+            () -> installer.reconcile(Collections.singletonList(conflict),
+                java.util.Arrays.asList(launcher, conflict), previous, new InstalledState(), false));
+        assertTrue(error.getMessage().contains("conflicts with a launcher-owned mod"));
+        assertArrayEquals(content, Files.readAllBytes(file));
     }
 
     @Test
@@ -396,6 +434,41 @@ class InstallerTest {
         assertTrue(Files.isRegularFile(userMod));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"CONFIG", "RES", "NONE", "PLUGIN"})
+    void leavesTechnicContentArchivesToTheLauncher(String modtype) throws Exception {
+        BootstrapManifest.Package archive = new BootstrapManifest.Package();
+        archive.name = "native-content";
+        archive.version = "1.0";
+        archive.installOwner = "launcher";
+        archive.modtype = modtype;
+        archive.download = new BootstrapManifest.Download();
+        archive.download.format = "solder_zip";
+        archive.download.extractTo = ".";
+        archive.download.md5 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        InstalledState next = new InstalledState();
+        Installer installer = new Installer(gameDirectory, gameDirectory.resolve(".solderpy-loader"),
+            new LoaderConfig.Limits());
+        installer.reconcile(Collections.emptyList(), Collections.singletonList(archive),
+            new InstalledState(), next, false);
+
+        assertTrue(next.receipts.isEmpty());
+        assertTrue(next.launcherFileMetadata.isEmpty());
+        assertTrue(installer.isInstalledStateIntact(
+            Collections.emptyList(), Collections.singletonList(archive), next));
+
+        Path unknown = Files.createDirectories(gameDirectory.resolve("mods")).resolve("unknown.jar");
+        Files.write(unknown, "launcher content".getBytes(StandardCharsets.UTF_8));
+        next.build = "1.0";
+        InstalledState update = new InstalledState();
+        update.build = "2.0";
+        RecoverableBootstrapException error = assertThrows(RecoverableBootstrapException.class,
+            () -> installer.reconcile(Collections.emptyList(), Collections.singletonList(archive),
+                next, update, true));
+        assertTrue(error.getMessage().contains("no installed-file hashes"));
+        assertTrue(Files.isRegularFile(unknown));
+    }
+
     @Test
     void strictCleanupRefusesLauncherOwnedZipWithoutInstalledFileHashes() throws Exception {
         Path nativeMod = gameDirectory.resolve("mods/upstream-name.jar");
@@ -405,6 +478,7 @@ class InstallerTest {
             "native", "1.0", "mods/solder-name.jar",
             "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
         launcher.membershipId = 9L;
+        launcher.modtype = "MOD";
         launcher.bootstrapManaged = false;
         launcher.installOwner = "launcher";
         launcher.download.format = "solder_zip";

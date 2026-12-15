@@ -7,6 +7,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.math.BigInteger;
 import java.net.InetSocketAddress;
@@ -16,11 +17,14 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.security.KeyPair;
 import java.security.MessageDigest;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -100,6 +104,89 @@ class LocalManifestTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test
+    void validatesPackageSideAndDependencyIdentityBeforeInstalling() throws Exception {
+        BootstrapManifest manifest = manifest();
+        BootstrapManifest.Package library = rawJar(1, "lib", "https://example.test", new byte[] {1});
+        BootstrapManifest.Package app = rawJar(2, "app", "https://example.test", new byte[] {2});
+        library.side = "CLIENT";
+        app.side = "SERVER";
+        manifest.packages = Arrays.asList(library, app);
+        manifest.selectionPolicy.defaultMemberships = Collections.singletonList(2L);
+        BootstrapManifest.Dependency dependency = new BootstrapManifest.Dependency();
+        dependency.required = true;
+        dependency.present = true;
+        dependency.membershipId = 1L;
+        dependency.name = "lib";
+        dependency.version = "1.0";
+        app.dependencies.add(dependency);
+
+        LoaderConfig wrongSide = inlineConfig(manifest);
+        LoaderException error = assertThrows(LoaderException.class,
+            () -> new LocalManifestClient(game, wrongSide).read());
+        assertTrue(error.getMessage().contains("CLIENT"));
+        library.side = "BOTH";
+        BootstrapManifest valid = new LocalManifestClient(game, inlineConfig(manifest)).read();
+        assertEquals(2, SelectionResolver.resolve(valid).size());
+        dependency = valid.packages.get(1).dependencies.get(0);
+        dependency.name = "other-lib";
+        assertThrows(LoaderException.class, () -> SelectionResolver.resolve(valid));
+        dependency.name = "lib";
+        dependency.version = "2.0";
+        assertThrows(LoaderException.class, () -> SelectionResolver.resolve(valid));
+    }
+
+    @Test
+    void serverManifestRepairsPluginsSeparatelyFromModsWithTheSameFilename() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        BootstrapManifest manifest = manifest();
+        BootstrapManifest.Package plugin = serverPackage(
+            server, 1, "server-plugin", "PLUGIN", "plugins/helper.jar", "plugin");
+        BootstrapManifest.Package mod = serverPackage(
+            server, 2, "support-library", "MOD", "mods/helper.jar", "mod");
+        mod.selection.state = 1;
+        BootstrapManifest.Dependency dependency = new BootstrapManifest.Dependency();
+        dependency.name = mod.name;
+        dependency.membershipId = mod.membershipId;
+        dependency.required = true;
+        dependency.present = true;
+        plugin.dependencies.add(dependency);
+        manifest.packages.add(plugin);
+        manifest.packages.add(mod);
+        manifest.packages.add(serverPackage(
+            server, 3, "settings", "CONFIG", "config/helper.cfg", "enabled=true"));
+        manifest.packages.add(serverPackage(
+            server, 4, "textures", "RES", "resourcepacks/pack/pack.mcmeta", "{}"));
+        manifest.selectionPolicy.requiredMemberships = Arrays.asList(1L, 3L, 4L);
+        manifest.selectionPolicy.defaultMemberships = manifest.selectionPolicy.requiredMemberships;
+
+        LoaderConfig config = localConfig(manifest, false);
+        BootstrapManifest snapshot = new LocalManifestClient(game, config).read();
+        assertThrows(LoaderException.class, () ->
+            snapshot.applyConfiguredOwnership(Collections.singletonList(1L)));
+        server.start();
+        try {
+            new BootstrapEngine(paths(), config).run();
+        } finally {
+            server.stop(0);
+        }
+        Path pluginFile = game.resolve("plugins/helper.jar");
+        Path modFile = game.resolve("mods/helper.jar");
+        assertArrayEquals("plugin".getBytes(StandardCharsets.UTF_8), Files.readAllBytes(pluginFile));
+        assertArrayEquals("mod".getBytes(StandardCharsets.UTF_8), Files.readAllBytes(modFile));
+        assertArrayEquals("enabled=true".getBytes(StandardCharsets.UTF_8),
+            Files.readAllBytes(game.resolve("config/helper.cfg")));
+        assertArrayEquals("{}".getBytes(StandardCharsets.UTF_8),
+            Files.readAllBytes(game.resolve("resourcepacks/pack/pack.mcmeta")));
+        assertFalse(Files.exists(game.resolve("mods/support-library.jar")));
+
+        Files.delete(pluginFile);
+        new BootstrapEngine(paths(), config).run();
+        assertArrayEquals("plugin".getBytes(StandardCharsets.UTF_8), Files.readAllBytes(pluginFile));
+        assertArrayEquals("mod".getBytes(StandardCharsets.UTF_8), Files.readAllBytes(modFile));
+        assertTrue(BootstrapWorker.hasIntactPreviousInstall(paths(), config));
     }
 
     @Test
@@ -286,6 +373,48 @@ class LocalManifestTest {
     private BootstrapManifest.Package rawJar(long id, String name, String baseUrl, byte[] content)
         throws Exception {
 
+        BootstrapManifest.Package item = artifact(id, name, baseUrl + "/" + name + ".jar", content);
+        item.download.format = "jar";
+        item.download.path = "mods/" + name + ".jar";
+        return item;
+    }
+
+    private BootstrapManifest.Package serverPackage(
+        HttpServer server, long id, String name, String type, String path, String value) throws Exception {
+
+        boolean jar = "MOD".equals(type);
+        byte[] content = value.getBytes(StandardCharsets.UTF_8);
+        byte[] body;
+        if (jar) {
+            body = content;
+        } else {
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            try (ZipOutputStream zip = new ZipOutputStream(buffer)) {
+                zip.putNextEntry(new ZipEntry(path));
+                zip.write(content);
+            }
+            body = buffer.toByteArray();
+        }
+        String endpoint = "/" + name + "-1.0" + (jar ? ".jar" : ".zip");
+        server.createContext(endpoint, exchange -> {
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream output = exchange.getResponseBody()) {
+                output.write(body);
+            }
+        });
+        BootstrapManifest.Package item = artifact(id, name,
+            "http://127.0.0.1:" + server.getAddress().getPort() + endpoint, body);
+        item.type = type;
+        item.modtype = type;
+        item.download.format = jar ? "jar" : "solder_zip";
+        item.download.path = jar ? path : null;
+        item.download.extractTo = jar ? null : ".";
+        return item;
+    }
+
+    private BootstrapManifest.Package artifact(long id, String name, String url, byte[] content)
+        throws Exception {
+
         BootstrapManifest.Package item = new BootstrapManifest.Package();
         item.membershipId = id;
         item.name = name;
@@ -293,12 +422,10 @@ class LocalManifestTest {
         item.installOwner = "loader";
         item.selection = new BootstrapManifest.Selection();
         item.download = new BootstrapManifest.Download();
-        item.download.url = baseUrl + "/" + name + ".jar";
+        item.download.url = url;
         item.download.md5 = String.format(Locale.ROOT, "%032x",
             new BigInteger(1, MessageDigest.getInstance("MD5").digest(content)));
         item.download.filesize = (long) content.length;
-        item.download.format = "jar";
-        item.download.path = "mods/" + name + ".jar";
         return item;
     }
 

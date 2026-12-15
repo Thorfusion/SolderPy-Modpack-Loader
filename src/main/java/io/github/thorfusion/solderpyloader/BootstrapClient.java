@@ -50,7 +50,7 @@ final class BootstrapClient implements ManifestSource {
         }
     }
 
-    public ManifestResponse fetchManifest(String installedBuild, String etag) throws LoaderException {
+    private URI manifestUri(String installedBuild) throws LoaderException {
         StringBuilder url = new StringBuilder(config.apiUri.toASCIIString());
         url.append("modpack/").append(encode(config.modpack))
             .append('/').append(encode(config.build)).append("/bootstrap")
@@ -62,16 +62,26 @@ final class BootstrapClient implements ManifestSource {
         if (config.launcherOwnedMemberships != null) {
             url.append("&ownership=explicit");
         }
-        if (installedBuild != null && !installedBuild.isEmpty()) {
+        if (installedBuild != null) {
             url.append("&from=").append(encode(installedBuild));
         }
         if (config.clientId != null) {
             url.append("&cid=").append(encode(config.clientId));
         }
 
-        Response response = get(URI.create(url.toString()), etag, MAX_JSON_BYTES);
+        return URI.create(url.toString());
+    }
+
+    public ManifestResponse fetchManifest(String installedBuild, String etag) throws LoaderException {
+        boolean compare = installedBuild != null && !installedBuild.isEmpty();
+        Response response = get(manifestUri(compare ? installedBuild : null), etag, MAX_JSON_BYTES);
         if (response.status == HttpURLConnection.HTTP_NOT_MODIFIED) {
             return ManifestResponse.notModified();
+        }
+        if (compare && response.status == HttpURLConnection.HTTP_NOT_FOUND) {
+            // A deleted or hidden comparison build can return 404 even when the
+            // requested channel still exists. The full manifest has its own ETag.
+            response = get(manifestUri(null), null, MAX_JSON_BYTES);
         }
         if (response.status != HttpURLConnection.HTTP_OK) {
             throw statusError("Bootstrap manifest", response);

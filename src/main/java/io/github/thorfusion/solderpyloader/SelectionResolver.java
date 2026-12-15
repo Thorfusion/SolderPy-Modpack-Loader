@@ -96,6 +96,11 @@ final class SelectionResolver {
                     throw new LoaderException("Package " + item.name +
                         " requires unavailable dependency " + dependency.name);
                 }
+                if ((dependency.name != null && !dependency.name.equals(dependencyItem.name)) ||
+                    (dependency.version != null && !dependency.version.equals(dependencyItem.version))) {
+                    throw new LoaderException("Package " + item.name +
+                        " has a mismatched dependency membership for " + dependency.name);
+                }
                 if (dependencyItem.bootstrapManaged) {
                     selected.add(dependency.membershipId);
                     pending.add(dependency.membershipId);

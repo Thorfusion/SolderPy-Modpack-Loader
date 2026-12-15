@@ -118,7 +118,7 @@ final class BootstrapEngine {
                     "Manifest is unchanged; reusing saved optional selections");
             } else {
                 requestedMemberships = initialMemberships(
-                    manifest, previous, samePack && clientSide);
+                    manifest, previous, clientSide && previous.matchesSelectionContext(config));
             }
             if (clientSide && !reuseSelections &&
                 OptionalSelectionScreen.hasSelectableOptions(manifest)) {
@@ -186,6 +186,26 @@ final class BootstrapEngine {
         try {
             Map<OptionKey, Boolean> savedChoices = savedChoices(previous);
             Set<Long> currentOptions = OptionalSelectionScreen.selectableMemberships(manifest);
+            // A radio group has one saved choice. Keep its current default if
+            // that choice disappeared or a former multi-select is ambiguous.
+            for (BootstrapManifest.Group group : manifest.groups) {
+                if (!"single".equals(group.selectionType)) {
+                    continue;
+                }
+                List<Long> restored = new ArrayList<Long>();
+                for (BootstrapManifest.Choice choice : group.choices) {
+                    if (currentOptions.remove(choice.membershipId) &&
+                        Boolean.TRUE.equals(savedChoices.get(new OptionKey(group.key, choice.slug)))) {
+                        restored.add(choice.membershipId);
+                    }
+                }
+                if (restored.size() == 1) {
+                    for (BootstrapManifest.Choice choice : group.choices) {
+                        initial.remove(choice.membershipId);
+                    }
+                    initial.add(restored.get(0));
+                }
+            }
             for (BootstrapManifest.Package item : manifest.packages) {
                 if (!currentOptions.contains(item.membershipId)) {
                     continue;

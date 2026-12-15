@@ -3,8 +3,10 @@ package io.github.thorfusion.solderpyloader;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.KeyPair;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -49,6 +51,20 @@ class ManifestVerifierTest {
         LoaderException error = assertThrows(LoaderException.class,
             () -> ManifestVerifier.verify(manifest, configuration));
         assertTrue(error.getMessage().contains("signature verification failed"));
+    }
+
+    @Test
+    void persistedManifestKeepsSignedNullFieldsAcrossRestarts(@TempDir Path data) throws Exception {
+        KeyPair keys = ManifestSigningTestSupport.keyPair();
+        InstalledState state = new InstalledState();
+        state.signedManifest = ManifestSigningTestSupport.sign(JsonSupport.GSON.fromJson(
+            "{\"packages\":[{\"description\":null,\"selection\":{\"group_id\":null}}]," +
+            "\"changes\":{\"added\":[{\"filesize\":null}]}}", JsonObject.class), keys);
+        state.save(data);
+
+        JsonObject cached = InstalledState.load(data).signedManifest;
+        assertEquals(state.signedManifest, cached);
+        ManifestVerifier.verify(cached, ManifestSigningTestSupport.configuration(keys));
     }
 
     @Test

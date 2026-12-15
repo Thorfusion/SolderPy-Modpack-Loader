@@ -94,6 +94,7 @@ final class BootstrapManifest {
         @SerializedName("pretty_name") String prettyName;
         String description;
         String version;
+        String side;
         String type;
         String modtype;
         @SerializedName("install_owner") String installOwner;
@@ -102,6 +103,10 @@ final class BootstrapManifest {
         Download download;
         Selection selection;
         List<Dependency> dependencies = new ArrayList<Dependency>();
+
+        String packageType() {
+            return isBlank(modtype) ? type : modtype;
+        }
 
         boolean enforcesOnLaunch() {
             // The field was added to schema version 1. Older cached manifests
@@ -196,11 +201,21 @@ final class BootstrapManifest {
             if (names.put(item.name, item) != null) {
                 throw new LoaderException("Duplicate package slug: " + item.name);
             }
+            // Older schema-1 snapshots omit side. Current exports are already
+            // filtered, so an opposite-side package means the plan is inconsistent.
+            if (item.side != null && !"BOTH".equalsIgnoreCase(item.side) &&
+                !expectedTarget.equalsIgnoreCase(item.side)) {
+                throw new LoaderException("Package " + item.name + " has side " +
+                    item.side + " in a " + expectedTarget + " manifest");
+            }
             if (item.selection == null || item.selection.state < 0 || item.selection.state > 2) {
                 throw new LoaderException("Package " + item.name + " has an invalid selection state");
             }
             if (item.dependencies == null) {
                 item.dependencies = new ArrayList<Dependency>();
+            }
+            if (item.dependencies.contains(null)) {
+                throw new LoaderException("Package " + item.name + " has an invalid dependency");
             }
             if (isBlank(item.installOwner)) {
                 // Compatibility with early schema-1 manifests.
@@ -283,6 +298,10 @@ final class BootstrapManifest {
             if ("ignored".equals(item.installOwner)) {
                 throw new LoaderException(
                     "The export cannot own an ignored package");
+            }
+            if ("PLUGIN".equals(item.packageType()) && !"launcher".equals(item.installOwner)) {
+                throw new LoaderException(
+                    "A native mod list cannot install plugin " + item.name + " under plugins/");
             }
             configured.add(membership);
         }

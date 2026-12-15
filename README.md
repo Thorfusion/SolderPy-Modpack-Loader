@@ -90,21 +90,60 @@ each platform's native distribution system where possible.
 | Operating systems | Windows, Linux, and macOS wherever the selected launcher, Java runtime, and Relauncher are supported |
 | MultiMC | Not supported because Relauncher cannot replay its stdin launch protocol |
 
-Technic Launcher V3 is covered by the same Relauncher path and the project
-includes a Forge 1.7.10 exit-handling workaround.
-
 ## Installation
 
 1. Put the SolderPy Modpack Loader release JAR in the instance's top-level `mods/`
    directory.
-2. Put the matching Relauncher 1.1.1 JAR beside it.
+2. Put the [Relauncher 1.1.0 universal JAR](https://github.com/juanmuscaria/relauncher/releases/tag/1.1.0) beside it.
 3. Create `config/solderpy-loader.json` using the example below.
 4. Start the client or dedicated server normally.
 
-Use `relauncher-universal-1.1.1.jar` for manual and Modrinth installations.
-For CurseForge, use `relauncher-universal-1.1.1-curseforge.jar`. The
+Use `relauncher-universal-1.1.0.jar` for manual and Modrinth installations.
+For CurseForge, use `relauncher-universal-1.1.0-curseforge.jar`. The
 CurseForge edition intentionally omits bundled native libraries and uses
 Relauncher's pure-Java fallback.
+
+### LWJGL3ify clients
+
+For Forge 1.7.10 with [LWJGL3ify 3.1.1](https://github.com/GTNewHorizons/lwjgl3ify#client),
+start directly on Java 21 with RetroFuturaBootstrap, matching `forgePatches`,
+libraries and JVM arguments. Have LWJGL3ify and UniMixins installed before
+launch. Only Relauncher needs to restart the client. With strict cleanup, list
+the preinstalled mods in the manifest with their raw JAR hashes.
+
+Set the build's **Minimum Java Version** to `21` before exporting that client.
+Check existing `config/relauncher/config.cfg` files for `java.versions = 8`.
+That rule can send Java 21 startup options to Java 8 even with `enabled = false`.
+Remove the stale rule or change it to `java.versions = 21`.
+
+### Dedicated servers and Crucible
+
+Keep the server export's `mods/!relauncher.jar`, `mods/!solderpy-loader.jar`
+and `config/solderpy-loader.json`. Start the exported server JAR normally.
+These commands use the filename `Crucible.jar` for
+[Crucible dev-283](https://github.com/CrucibleMC/Crucible/releases/tag/staging-cd1de3d).
+
+| Server JVM | Command | Required server mods for Java support |
+| --- | --- | --- |
+| Java 8 | `java -jar Crucible.jar nogui` | None |
+| Java 21 | `java "@java9args.txt" -jar Crucible.jar nogui` | LWJGL3ify and UniMixins All |
+
+Use the release's `java9args.txt` for Java 21. Include both mods in the server
+manifest. LWJGL3ify 3.1.1 and UniMixins All 0.3.1 passed the startup and update
+tests together. UniMixins 0.1.17 lacks the `IMixins` class this combination
+needs. [Crucible PR #191](https://github.com/CrucibleMC/Crucible/commit/faf461294e67da33bd179fcc7298c2a03f5f40b1)
+changed how modern Java is supported. Older builds such as `eccfcc87` include
+their own LWJGL3ify support. On Windows with Java 8, Forge can log
+`ExitTrappedException` in the original JVM during handoff. Check that the
+relaunched server logs the expected build and reaches `Done`.
+
+For automatic pack updates, choose **Web hosted** and **Follow latest** in
+solder.py. The universal loader uses `"build": "latest"` and
+`"target": "server"`. At startup the loader resolves
+the channel, verifies the signed manifest, and updates managed packages before
+mod and plugin discovery. Check the resolved build in the startup log or
+`.solderpy-loader/state.json`. A local manifest stays pinned to its snapshot.
+The server executable and bootstrap JARs remain under the operator's control.
 
 SolderPy Modpack Loader does not bundle Relauncher or its native libraries. Its own
 runtime dependencies are shaded and relocated inside the release JAR.
@@ -253,8 +292,8 @@ Use the universal JAR with the existing configuration:
 | `manifest` | `null` | Inline local bootstrap manifest; works in both distributions |
 | `manifestFile` | `null` | Instance-relative local manifest path under `config/solderpy-loader/`; works in both distributions |
 | `modpack` | Required | Solder modpack slug |
-| `build` | `recommended` | Build name or Solder recommendation channel |
-| `target` | `auto` | Uses Relauncher side detection; `client` and `server` are explicit overrides |
+| `build` | `recommended` | Fixed build version or API channel such as `recommended` or `latest` |
+| `target` | `auto` | Uses Relauncher side detection. Explicit values are `client` and `server` |
 | `source` | `hybrid` | Controls package ownership: `hybrid` lets the native platform own exact supported files, while `solder` keeps ordinary build packages Loader-owned |
 | `platform` | `null` | `modrinth`, `curseforge`, `prism`, or `technic` when the platform already owns some files |
 | `launcherOwnedMemberships` | `null` | Exact build membership IDs installed by a generated native export; `[]` explicitly means none |
@@ -295,22 +334,26 @@ export. The API keeps the complete dependency graph and labels every package's
 `install_owner` as `loader`, `launcher`, or `ignored`. Launcher-owned packages
 remain visible for dependency resolution but are never downloaded twice.
 
-Generated Modrinth, CurseForge, and Prism exports also write the exact native
-membership IDs to `launcherOwnedMemberships`. A non-null list makes the loader
-request `ownership=explicit` and apply that list over the server's ownership
-inference. Do not copy these build-local IDs between builds. `null` uses server
-inference, while `[]` explicitly makes every non-ignored package Loader-owned.
-Technic normally uses server-owned inference: its normal required packages can
-remain launcher-owned while SolderPy Modpack Loader manages optional and advanced
-content. Provider file names are never used to recognize launcher-owned mods.
+Exports with separate client and server snapshots record ownership in each
+manifest. A single-target export can also list exact native membership IDs
+in `launcherOwnedMemberships`. A non-null list overrides inferred ownership
+and requests `ownership=explicit` in API mode. Do not copy these build-local
+IDs between builds. An empty list makes every non-ignored package Loader-owned.
+
+With Technic delivery, Technic installs ungrouped required client packages.
+The loader handles advanced groups even when a choice has basic state `0`.
+Technic's client settings do not assign ownership on a dedicated server.
+Provider file names are never used to recognize launcher-owned mods.
 The first verification locates them by the raw-JAR MD5 values supplied by the
 signed bootstrap manifest and records their actual local paths. Later launches
 reuse an entry when that path, size, and last-modified time are unchanged; a
 move or metadata change falls back to MD5 and refreshes the local record. Set
 `alwaysHashFiles` to `true` to bypass this optimization. Every expected
-launcher-owned package must be present under `mods/`; a missing or wrong version
-stops launch with an error asking the user to repair or reinstall the pack in
-their launcher. Extra user files remain allowed unless strict cleanup is active.
+launcher-owned mod must be present under `mods/`. A missing or wrong version
+stops launch with an error asking the user to repair the pack in their launcher.
+Technic also installs content ZIPs (`CONFIG`, `RES`, `NONE` and `PLUGIN`).
+Their archive MD5 cannot verify individual files, so the launcher handles
+those checks. Extra user files remain allowed unless strict cleanup is active.
 Manual installations should normally leave `platform` and
 `launcherOwnedMemberships` as `null`.
 
@@ -332,17 +375,19 @@ Defaults** resets the choices currently shown to the manifest defaults.
 
 After a successful install, selected memberships and their stable group-key /
 package-slug identities are stored in `.solderpy-loader/state.json`. An
-unchanged manifest reuses them without opening the screen again. When a cloned
-or updated build changes database membership IDs, existing options still retain
-their saved choices; new options start from the current manifest defaults. Required
-memberships and dependency closure are always enforced.
+unchanged manifest reuses them without opening the screen again. A cloned
+build can change native membership IDs while preserving client preferences.
+If a saved single choice disappears, only that group falls back to its current
+default. A changed ownership list still requires fresh manifest verification.
 
 Dedicated servers do not open a GUI. They load the server manifest, use its
 defaults, and install the packages listed in that server manifest. API manifests
-include only `SERVER` and `BOTH` packages; local manifests must also be prepared
-for the intended side. A headless client reuses compatible saved choices where
-possible and otherwise uses manifest
-defaults.
+include only `SERVER` and `BOTH` packages. The loader rejects packages marked
+for the opposite side, and accepts older snapshots that omit `side`. When
+filtering removes a single group's default, solder.py selects the first
+remaining choice in sort order. Required dependencies must resolve to the
+declared membership, slug and version. A headless client reuses compatible
+saved choices where possible and otherwise uses manifest defaults.
 
 ## Download and installation behavior
 
@@ -432,7 +477,8 @@ Raw JAR and ZIP packages are then handled differently:
 - A raw JAR normally represents one `MOD` output. The verified JAR is staged
   directly at the manifest's install path, such as `mods/example.jar`. Its
   artifact MD5 is also recorded as the installed file's MD5.
-- A ZIP can produce multiple `CONFIG`, `RES`, `NONE`, or legacy `MOD` outputs.
+- A ZIP can produce multiple `CONFIG`, `RES`, `NONE`, `PLUGIN`, or legacy `MOD` outputs.
+  For example, solder.py packages a Bukkit plugin under `plugins/`.
   The loader inspects its complete entry list before extraction, extracts into
   a transaction directory outside the live instance, and calculates an MD5
   for every extracted file. Those per-file hashes are derived from the
@@ -481,8 +527,8 @@ the file. It does not wipe or generally clean the `mods`, `config`,
 | An updated package no longer contains one of its former files | Deletes the former output only when it still matches the old receipt. A locally modified or unverifiable former output is preserved and becomes unmanaged. |
 | A package is removed or deselected | Deletes its former outputs only when they still match the old receipt. Locally modified or unverifiable outputs are preserved and become unmanaged. |
 | A package changes from Loader ownership to launcher ownership | Drops the Loader receipt without deleting the launcher's file. |
-| A launcher-owned package is present under any filename with the expected raw-JAR MD5 | Accepts it without downloading a duplicate. |
-| A launcher-owned package is missing or has different contents | Stops launch and names the affected package; no live files are changed. |
+| A launcher-owned mod is present under any filename with the expected raw-JAR MD5 | Accepts it without downloading a duplicate. |
+| A launcher-owned mod is missing or has different contents | Stops launch and names the affected mod before changing any live files. |
 | Two selected managed packages claim the same output path | Stops the update with an error instead of choosing one package or silently overwriting the other. |
 
 The metadata fast path avoids rereading hundreds of megabytes on every launch.
@@ -510,9 +556,9 @@ Strict cleanup is part of the same persistent transaction as installation.
 Unlisted files are copied into rollback storage only after every new artifact
 has passed size and MD5 verification and staging. Disk space is checked for
 those backups, and any commit failure restores the removed files. If a
-launcher-owned package lacks any trusted installed-file hash, cleanup stops
-with an actionable error rather than guessing and possibly deleting a native
-mod. No CurseForge API lookup, provider filename, or filename synchronization
+launcher-owned content ZIP lacks installed-file hashes, cleanup stops before
+removing any unlisted mod that could belong to it. No CurseForge API lookup,
+provider filename, or filename synchronization
 is required for this comparison.
 
 Consequently, a damaged managed config is repaired automatically, but a
@@ -537,7 +583,9 @@ ownership-safe cleanup still apply for either setting.
 Runtime state and file ownership receipts are stored under
 `.solderpy-loader/`. The loader uses an HTTP `304 Not Modified` response or
 an identical build and manifest hash to reuse the cached manifest and optional
-choices.
+choices. If the API returns HTTP 404 when comparing against a previous build,
+the loader retries once without the comparison or cached ETag. The full
+manifest still requires a valid signature.
 
 The most recent worker failure is written to
 `.solderpy-loader/last-error.txt`. It is diagnostic only and does not affect
@@ -620,7 +668,7 @@ override worker detection:
 }
 ```
 
-This setting does not change the JVM used by Minecraft. Relauncher 1.1.1
+Setting `bootstrapJava` overrides only the worker. Relauncher 1.1.x
 selects the game runtime by Java major, not an exact update number. A minimum
 such as `1.8.0_52` therefore cannot currently require Java 8u52 or newer for
 the game, and the manifest's Java runtime fields are not used for that
@@ -650,10 +698,16 @@ The build uses a JDK 25 toolchain but emits Java 8-compatible bytecode:
 The dependency-contained release JAR is written to `build/libs/`. Embedded
 libraries are relocated to private package names so old libraries supplied by
 Minecraft cannot override them. The `-thin.jar` is not a release artifact;
-Relauncher Core remains compile-only because the universal Relauncher JAR
-provides its SPI at runtime.
+Relauncher Core 1.1.1 is a compile-only dependency. Its service interfaces
+are supplied by Relauncher when present.
 
-`check` also runs the packaged file-only JAR in isolation, verifies that API
+The Maven coordinate is `com.thorfusion:solderpy-loader:<version>`.
+Both the universal JAR and the `file-only` classifier use this coordinate.
+With `MAVEN_PUBLISH` unset or false, `./gradlew publish` writes them under
+`build/maven-repository/com/thorfusion/solderpy-loader/`.
+
+`check` exercises signed server updates across restarts and recovery of
+managed files. It also runs the packaged file-only JAR in isolation, verifies that API
 configuration is refused and the API client class is absent, and exercises both
 inline and separate-file manifests. Both shaded distributions are attached to
 GitHub releases; only `-file-only.jar` is uploaded to

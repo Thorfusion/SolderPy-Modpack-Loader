@@ -221,6 +221,60 @@ class SelectionResolverTest {
     }
 
     @Test
+    void renumberedNativePackagesOnlyPermitRestoringStableChoices() {
+        LoaderConfig config = new LoaderConfig();
+        config.modpack = "pack";
+        config.target = "client";
+        config.platform = "curseforge";
+        config.manifestFile = "config/solderpy-loader/manifest.json";
+        config.launcherOwnedMemberships = Collections.singletonList(21L);
+        InstalledState previous = new InstalledState();
+        previous.manifest = manifest();
+        previous.manifestFile = config.manifestFile;
+        previous.modpack = config.modpack;
+        previous.target = config.target;
+        previous.platform = config.platform;
+        previous.source = config.source;
+        previous.manifest.source = config.source;
+        previous.launcherOwnedMemberships = Collections.singletonList(11L);
+
+        assertTrue(previous.matchesSelectionContext(config));
+        assertFalse(previous.matches(config));
+        config.modpack = "another-pack";
+        assertFalse(previous.matchesSelectionContext(config));
+    }
+
+    @Test
+    void savedSingleChoiceOverridesANewDefault() {
+        InstalledState previous = new InstalledState();
+        previous.manifest = manifest();
+        previous.selectedMemberships = Arrays.asList(11L, 13L);
+        BootstrapManifest current = manifest();
+        current.packages.set(1, item(14, "new-world", 2, "World style"));
+        current.groups.get(0).choices.set(0, choice(14, "new-world", true));
+        current.selectionPolicy.defaultMemberships = Arrays.asList(11L, 14L);
+
+        assertEquals(new LinkedHashSet<Long>(Arrays.asList(11L, 13L)),
+            BootstrapEngine.initialMemberships(current, previous, true));
+    }
+
+    @Test
+    void removedSingleChoiceFallsBackWithoutResettingUnrelatedOptions() {
+        InstalledState previous = new InstalledState();
+        previous.manifest = manifest();
+        previous.manifest.packages = Arrays.asList(
+            previous.manifest.packages.get(0), previous.manifest.packages.get(1),
+            previous.manifest.packages.get(2), item(14, "map", 1, null));
+        previous.selectedMemberships = Arrays.asList(11L, 13L, 14L);
+        BootstrapManifest current = manifest();
+        current.packages.set(2, item(24, "map", 1, null));
+        current.groups.get(0).choices = Collections.singletonList(choice(12, "pretty-world", true));
+
+        assertEquals(new LinkedHashSet<Long>(Arrays.asList(11L, 12L, 24L)),
+            BootstrapEngine.initialMemberships(current, previous, true));
+    }
+
+    @Test
     void stableRememberedSelectionsTakePrecedenceOverOldMembershipIds() {
         BootstrapManifest previousManifest = manifest();
         InstalledState previous = new InstalledState();
@@ -309,6 +363,7 @@ class SelectionResolverTest {
 
         BootstrapManifest.Group group = new BootstrapManifest.Group();
         group.key = "World style";
+        group.selectionType = "single";
         group.minimum = 1;
         group.maximum = 1;
         group.choices = Arrays.asList(choice(12, "pretty-world", true),

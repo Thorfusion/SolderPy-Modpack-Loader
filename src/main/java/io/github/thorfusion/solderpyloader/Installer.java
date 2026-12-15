@@ -174,6 +174,12 @@ final class Installer {
                 }
             }
             verifyLauncherOwnedFiles(allPackages, previous, next);
+            // Launcher filenames can differ from both the current download
+            // path and an older loader receipt. Protect the verified paths.
+            Set<String> launcherPaths = new LinkedHashSet<String>();
+            for (InstalledState.FileMetadata metadata : next.launcherFileMetadata.values()) {
+                launcherPaths.add(PathSafety.collisionKey(metadata.path));
+            }
             Set<String> reusablePackages = new LinkedHashSet<String>();
             List<BootstrapManifest.Package> pendingDownloads =
                 new ArrayList<BootstrapManifest.Package>();
@@ -187,7 +193,7 @@ final class Installer {
                 }
                 progress.checking(item);
                 InstalledState.Receipt oldReceipt = previous.receipts.get(item.name);
-                boolean reusable = isReusable(item, oldReceipt, strictModCleanup);
+                boolean reusable = isReusable(item, oldReceipt);
                 if (reusable) {
                     reusablePackages.add(item.name);
                 } else {
@@ -240,6 +246,10 @@ final class Installer {
                     String normalized = PathSafety.normalizeRelative(relative, false);
                     validateOutput(normalized);
                     String collision = PathSafety.collisionKey(normalized);
+                    if (launcherPaths.contains(collision)) {
+                        throw new LoaderException("Package " + item.name +
+                            " conflicts with a launcher-owned mod at " + normalized);
+                    }
                     String priorOwner = desiredOwners.put(collision, item.name);
                     if (priorOwner != null) {
                         throw new LoaderException("Packages " + priorOwner + " and " + item.name +
@@ -296,7 +306,11 @@ final class Installer {
                 for (String oldPath : receipt.files) {
                     String normalized = PathSafety.normalizeRelative(oldPath, false);
                     validateOutput(normalized);
-                    String desired = desiredPaths.get(PathSafety.collisionKey(normalized));
+                    String collision = PathSafety.collisionKey(normalized);
+                    if (launcherPaths.contains(collision)) {
+                        continue;
+                    }
+                    String desired = desiredPaths.get(collision);
                     if ((desired == null || !desired.equals(normalized)) &&
                         canRemoveOwnedFile(receipt, normalized)) {
                         removals.add(normalized);
@@ -445,6 +459,16 @@ final class Installer {
             throw new LoaderException(
                 "Could not inspect the mods folder for strict cleanup", e);
         }
+        if (added > 0) {
+            for (BootstrapManifest.Package item : allPackages) {
+                if ("launcher".equals(item.installOwner) && isLauncherContentArchive(item)) {
+                    throw new LoaderException(
+                        "Cannot safely remove unlisted mods because launcher-owned " +
+                        packageIdentity(item) + " has no installed-file hashes. " +
+                        "Disable strict mod cleanup or let the loader install this archive.");
+                }
+            }
+        }
         LoaderLog.info("Strict mod cleanup scheduled " + added +
             " unlisted file(s) for transactional removal");
     }
@@ -456,8 +480,14 @@ final class Installer {
 
         Map<String, List<BootstrapManifest.Package>> missing =
             new LinkedHashMap<String, List<BootstrapManifest.Package>>();
+        int launcherMods = 0;
         for (BootstrapManifest.Package item : allPackages) {
             if (!"launcher".equals(item.installOwner)) {
+                continue;
+            }
+            // Technic installs non-mod ZIPs itself. Their archive MD5 cannot
+            // identify any individual file in mods/.
+            if (isLauncherContentArchive(item)) {
                 continue;
             }
             if (!hasLauncherJarMd5(item)) {
@@ -466,6 +496,7 @@ final class Installer {
                     " because the signed manifest has no raw JAR MD5. Publish the " +
                     "package with a raw JAR MD5 before exporting the pack.");
             }
+            launcherMods++;
             String hash = item.download.md5.toLowerCase(Locale.ROOT);
             List<BootstrapManifest.Package> packages = missing.get(hash);
             if (packages == null) {
@@ -574,21 +605,16 @@ final class Installer {
                 "the launcher, then try again.");
         }
         next.launcherFileMetadata = verified;
-        LoaderLog.info("Verified " + launcherPackageCount(allPackages) +
+        LoaderLog.info("Verified " + launcherMods +
             " launcher-owned package(s): " + metadataHits +
             " metadata cache hit(s), " + hashedFiles + " file hash(es) calculated");
     }
 
-    private static int launcherPackageCount(
-        List<BootstrapManifest.Package> allPackages) {
-
-        int result = 0;
-        for (BootstrapManifest.Package item : allPackages) {
-            if ("launcher".equals(item.installOwner)) {
-                result++;
-            }
-        }
-        return result;
+    private static boolean isLauncherContentArchive(BootstrapManifest.Package item) {
+        String type = item.packageType();
+        return item.download != null && "solder_zip".equals(item.download.format) &&
+            ("CONFIG".equals(type) || "RES".equals(type) ||
+             "NONE".equals(type) || "PLUGIN".equals(type));
     }
 
     private static Map<String, Set<String>> allowedModHashes(
@@ -736,21 +762,12 @@ final class Installer {
     private boolean isReusable(
         BootstrapManifest.Package item, InstalledState.Receipt receipt) throws LoaderException {
 
-        return isReusable(item, receipt, false);
-    }
-
-    private boolean isReusable(
-        BootstrapManifest.Package item,
-        InstalledState.Receipt receipt,
-        boolean forceOutputInspection) throws LoaderException {
-
         if (receipt == null || !item.version.equals(receipt.version) || receipt.md5 == null ||
             !item.download.md5.equalsIgnoreCase(receipt.md5) ||
             !installKey(item).equals(receipt.installKey) || receipt.files == null ||
             receipt.files.isEmpty() || receipt.hashes == null || receipt.hashes.isEmpty()) {
             return false;
         }
-        boolean inspectOutputs = forceOutputInspection || item.enforcesOnLaunch();
         if (receipt.fileMetadata == null) {
             receipt.fileMetadata =
                 new LinkedHashMap<String, InstalledState.FileMetadata>();
@@ -762,7 +779,7 @@ final class Installer {
             if (expectedHash == null || !expectedHash.matches("[0-9a-fA-F]{32}")) {
                 return false;
             }
-            if (!inspectOutputs) {
+            if (!item.enforcesOnLaunch()) {
                 continue;
             }
             PathSafety.rejectSymlinkAncestors(gameDirectory, relative);

@@ -129,8 +129,11 @@ final class LoaderConfig {
         target = target.trim().toLowerCase(Locale.ROOT);
         source = source == null ? "hybrid" : source.trim().toLowerCase(Locale.ROOT);
         platform = platform == null ? null : platform.trim().toLowerCase(Locale.ROOT);
-        if (!modpack.matches("[A-Za-z0-9_-]+")) {
-            throw new LoaderException("modpack must be a Solder slug containing letters, digits, '_' or '-'");
+        // Keep legacy slugs and accept the dotted names allowed by solder.py exports.
+        if (!modpack.matches("[A-Za-z0-9_-]+") &&
+            !modpack.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,254}")) {
+            throw new LoaderException("modpack must be a Solder slug using letters, digits, '_' or '-'. " +
+                "Dotted slugs must start with a letter or digit and contain at most 255 characters.");
         }
         if (!"auto".equals(target) && !"client".equals(target) && !"server".equals(target)) {
             throw new LoaderException("target must be auto, client, or server");

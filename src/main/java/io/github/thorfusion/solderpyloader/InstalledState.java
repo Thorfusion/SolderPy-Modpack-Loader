@@ -1,5 +1,6 @@
 package io.github.thorfusion.solderpyloader;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 
@@ -18,6 +19,9 @@ import java.util.Map;
 import java.util.Objects;
 
 final class InstalledState {
+    // solder.py signs explicit nulls, including nested package and comparison fields.
+    private static final Gson SIGNED_STATE_JSON = JsonSupport.GSON.newBuilder().serializeNulls().create();
+
     int version = 1;
     String api;
     String manifestFile;
@@ -143,7 +147,9 @@ final class InstalledState {
             boolean moved = false;
             try {
                 try (Writer writer = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) {
-                    JsonSupport.GSON.toJson(this, writer);
+                    // Omit the absent JsonObject in local state. Gson distinguishes it from JsonNull.
+                    Gson json = signedManifest == null ? JsonSupport.GSON : SIGNED_STATE_JSON;
+                    json.toJson(this, writer);
                 }
                 try {
                     Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE,
@@ -163,12 +169,17 @@ final class InstalledState {
     }
 
     boolean matches(LoaderConfig config) {
+        return matchesSelectionContext(config) &&
+            Objects.equals(config.launcherOwnedMemberships, launcherOwnedMemberships);
+    }
+
+    // Exported native membership IDs can change when a build is cloned.
+    // Only stable preferences can be carried across that change.
+    boolean matchesSelectionContext(LoaderConfig config) {
         return Objects.equals(config.api, api) &&
             Objects.equals(config.manifestFile, manifestFile) && config.modpack.equals(modpack) &&
             config.target.equals(target) && Objects.equals(config.source, source) &&
             Objects.equals(config.platform, platform) &&
-            Objects.equals(config.launcherOwnedMemberships,
-                launcherOwnedMemberships) &&
             manifest != null &&
             Objects.equals(config.source, manifest.source);
     }
