@@ -737,16 +737,14 @@ With `MAVEN_PUBLISH` unset or false, `./gradlew publish` writes them under
 `check` exercises signed server updates across restarts and recovery of
 managed files. It also runs the packaged file-only JAR in isolation, verifies that API
 configuration is refused and the API client class is absent, and exercises both
-inline and separate-file manifests. Both shaded distributions are attached to
-GitHub releases; only `-file-only.jar` is uploaded to
-CurseForge and Modrinth.
+inline and separate-file manifests.
 
-Published releases target:
+The release workflow attaches both JARs to GitHub and publishes them to Maven
+for stable releases and prereleases. Only stable releases upload
+`-file-only.jar` to CurseForge and Modrinth.
 
 - Modrinth project `5LpwENAj`
 - CurseForge project `1702825`
-
-A GitHub prerelease is published to both platforms as a beta release.
 
 ## Other downloader mods
 

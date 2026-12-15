@@ -139,6 +139,7 @@ jobs:
 
   publish-modrinth:
     name: Publish Modrinth
+    if: github.event.release.prerelease == false
     needs: [select-runner, build]
     runs-on: ${{ needs.select-runner.outputs.runner }}
     timeout-minutes: 30
@@ -161,7 +162,7 @@ jobs:
           files: output/${{ needs.build.outputs.platform_artifact_name }}
           name: SolderPy Modpack Loader ${{ needs.build.outputs.project_version }}
           version: ${{ needs.build.outputs.project_version }}
-          version-type: ${{ github.event.release.prerelease && 'beta' || 'release' }}
+          version-type: release
           changelog: ${{ github.event.release.body }}
           modrinth-loaders: java-agent
           game-versions: '>=1.6.4'
@@ -172,6 +173,7 @@ jobs:
 
   publish-curseforge:
     name: Publish CurseForge
+    if: github.event.release.prerelease == false
     needs: [select-runner, build]
     runs-on: ${{ needs.select-runner.outputs.runner }}
     timeout-minutes: 30
@@ -195,7 +197,7 @@ jobs:
           files: output/${{ needs.build.outputs.platform_artifact_name }}
           name: SolderPy Modpack Loader ${{ needs.build.outputs.project_version }}
           version: ${{ needs.build.outputs.project_version }}
-          version-type: ${{ github.event.release.prerelease && 'beta' || 'release' }}
+          version-type: release
           changelog: ${{ github.event.release.body }}
           loaders: |
             forge
