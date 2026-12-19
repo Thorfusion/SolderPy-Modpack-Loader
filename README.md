@@ -11,11 +11,12 @@ starts loading mods. Runs on clients and dedicated servers.
 
 ## Installation
 
-Use the same loader JAR on Windows, Linux and macOS.
+Use the same loader JAR on Windows, Linux and macOS. The loader runs on
+Java 8 or newer. Choose a game JVM supported by Minecraft and your mod loader.
 
 1. Export the pack from solder.py with **SolderPy Modpack Loader** selected.
-2. Put one loader JAR and one [Relauncher](https://github.com/juanmuscaria/relauncher/releases/tag/1.1.0)
-   JAR directly in `mods/`. Skip files already included in the export.
+2. Put one loader JAR and the [latest Relauncher release](https://github.com/juanmuscaria/relauncher/releases/latest)
+   directly in `mods/`. Skip files already included in the export.
 3. Keep the exported `config/solderpy-loader.json` and any files under
    `config/solderpy-loader/` together. Start the pack normally.
 
@@ -28,6 +29,19 @@ Use the same loader JAR on Windows, Linux and macOS.
 [Modrinth](https://modrinth.com/mod/solderpy-loader) distribute the file-only
 JAR. Both builds use `com.thorfusion:solderpy-loader` on Maven. The second
 one has the `file-only` classifier.
+
+### Launchers and mod loaders
+
+Only the latest Relauncher release is supported. It handles startup for
+Forge, NeoForge, Fabric and Quilt. The same loader works across Minecraft
+versions and launchers as long as Relauncher can restart the game.
+If it cannot determine the side, set `"target": "client"` or
+`"target": "server"` in `config/solderpy-loader.json`.
+
+For a direct launch, including vanilla Minecraft, you can supply
+`-javaagent:mods/!solderpy-loader.jar=client` as a JVM argument. Use
+`=server` for a dedicated server and match the filename to your JAR.
+Use this method on its own so the agent runs once.
 
 ## Updating a server on reboot
 
@@ -137,7 +151,8 @@ for the latest worker error.
 
 ## Java settings
 
-Relauncher selects the game JVM. For stock 1.7.10 LaunchWrapper start with
+The launcher and any Relauncher rules select the game JVM. SolderPy places
+no upper limit on its Java version. For stock 1.7.10 LaunchWrapper start with
 Java 8. For an LWJGL3ify client on Java 21 use RetroFuturaBootstrap, matching
 Forge patches and JVM arguments. Start directly with that profile so only
 Relauncher has to restart the client.
@@ -147,10 +162,18 @@ Check `config/relauncher/config.cfg` if you get an `AppClassLoader` to
 LaunchWrapper path even with `enabled = false`. For a pack supporting both
 launch paths, `java.versions = 8, 21` lets the current JVM stay in use.
 
-The updater runs in a separate JVM. `bootstrapJavaMajor` defaults to 25.
-Use `bootstrapJava` to specify a Java home, bin directory or executable.
-On macOS you can also select the `.jdk` bundle containing `Contents/Home`.
-The loader falls back to the game's Java if no preferred runtime is available.
+The updater runs separately on the newest compatible Java it finds. A pack
+can stay on Java 8u51 while the updater uses Java 25 or 27. Look for
+`[SolderPy] Updater Java` in the launch log to see which version ran.
+
+The agent checks the current JVM, `JAVA_HOME`, absolute `bin` directories on
+`PATH`, standard system and user installations, and sibling launcher runtimes.
+It reads Java's `release` files and keeps the game JVM available as a fallback.
+
+- Leave `bootstrapJavaMajor` unset for automatic selection. Set it to a
+  number such as `21` to prefer the newest installed patch of that major.
+- Use `bootstrapJava` for an explicit Java home, `bin` directory or executable.
+  On macOS a `.jdk` bundle also works. This setting takes priority.
 
 ## Building
 
