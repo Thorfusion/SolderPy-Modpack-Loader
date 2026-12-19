@@ -64,26 +64,8 @@ jobs:
           files: |
             build/libs/solderpy-loader-${{ env.VERSION }}.jar
             build/libs/solderpy-loader-${{ env.VERSION }}-file-only.jar
-      - uses: actions/upload-artifact@v7
-        if: github.event.release.prerelease == false
-        with:
-          name: platform
-          path: build/libs/solderpy-loader-${{ env.VERSION }}-file-only.jar
-          if-no-files-found: error
-          retention-days: 1
-
-  platforms:
-    if: github.event.release.prerelease == false
-    needs: [runner, build]
-    runs-on: ${{ needs.runner.outputs.runner }}
-    timeout-minutes: 30
-    environment: release
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: platform
-          path: output
       - name: Publish file-only JAR to Modrinth and CurseForge
+        if: github.event.release.prerelease == false
         uses: Kira-NT/mc-publish@52307b03863581dec6b652b83e597aec02ebb075 # v3.3.1
         with:
           modrinth-id: 5LpwENAj
@@ -98,9 +80,9 @@ jobs:
             neoforge
             fabric
             quilt
-          files: output/solderpy-loader-${{ github.event.release.tag_name }}-file-only.jar
-          name: SolderPy Modpack Loader ${{ github.event.release.tag_name }}
-          version: ${{ github.event.release.tag_name }}
+          files: build/libs/solderpy-loader-${{ env.VERSION }}-file-only.jar
+          name: SolderPy Modpack Loader ${{ env.VERSION }}
+          version: ${{ env.VERSION }}
           version-type: release
           changelog: ${{ github.event.release.body }}
           game-versions: '>=1.6.4'

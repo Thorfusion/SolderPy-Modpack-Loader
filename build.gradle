@@ -43,9 +43,7 @@ dependencies {
     implementation('org.apache.ant:ant:1.10.17') { transitive = false }
 }
 
-jar {
-    archiveClassifier = 'thin'
-}
+jar.enabled = false
 
 tasks.withType(Jar).configureEach {
     manifest.attributes(
@@ -80,6 +78,12 @@ tasks.register('fileOnlyJar', ShadowJar) {
 }
 
 assemble.dependsOn shadowJar, fileOnlyJar
+
+// Dependency scanners need the original libraries before shading.
+tasks.register('scanLibraries', Sync) {
+    from configurations.runtimeClasspath
+    into layout.buildDirectory.dir('scan')
+}
 
 ['shadowJar', 'fileOnlyJar'].each { artifact ->
     def smoke = tasks.register("smoke" + artifact.capitalize(), JavaExec) {

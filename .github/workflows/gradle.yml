@@ -53,8 +53,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: solderpy-loader-${{ env.BUILD_VER }}
-          path: |
-            build/libs/solderpy-loader-*.jar
-            !build/libs/*-thin.jar
+          path: build/libs/solderpy-loader-*.jar
           if-no-files-found: error
           retention-days: 14
