@@ -61,11 +61,10 @@ final class InstalledState {
             && Objects.equals(launcherOwnedMemberships, config.launcherOwnedMemberships);
     }
 
-    void save(Path directory) throws IOException {
+    byte[] encode() {
         byte[] json = JsonSupport.GSON.toJson(this).getBytes(StandardCharsets.UTF_8);
         require(json.length <= MAX_BYTES, "Installation state exceeds the size limit");
-        Files.createDirectories(directory);
-        Files.write(PathSafety.resolve(directory, FILE), json);
+        return json;
     }
 
     static class RememberedSelection {

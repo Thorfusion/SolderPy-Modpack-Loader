@@ -1,6 +1,10 @@
 package io.github.thorfusion.solderpyloader;
 
+import org.apache.commons.io.IOUtils;
+
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -69,16 +73,20 @@ final class InstallTransaction implements AutoCloseable {
         Path state = PathSafety.resolve(paths.dataDirectory(), InstalledState.FILE);
         journal.stateExisted = Files.isRegularFile(state);
         long bytes = journal.stateExisted ? Files.size(state) : 0;
+        byte[] updated = next.encode();
+        if (installs.isEmpty() && removals.isEmpty() && bytes == updated.length) {
+            try (InputStream saved = Files.newInputStream(state)) {
+                if (IOUtils.contentEquals(saved, new ByteArrayInputStream(updated))) return;
+            }
+        }
         Set<String> unique = new HashSet<>();
         for (String name : installs) journal.entries.add(entry(name, "install", unique));
         for (String name : removals) journal.entries.add(entry(name, "remove", unique));
         for (Entry entry : journal.entries) {
             if (entry.existed) bytes = DiskSpace.add(bytes, entry.size);
         }
-        DiskSpace.check(work, bytes, "back up the installed files");
-
-        next.save(work);
-        sync(work.resolve(InstalledState.FILE));
+        DiskSpace.check(work, DiskSpace.add(bytes, updated.length), "back up the installed files");
+        sync(Files.write(work.resolve(InstalledState.FILE), updated));
         byte[] record = JsonSupport.GSON.toJson(journal).getBytes(StandardCharsets.UTF_8);
         require(record.length <= InstalledState.MAX_BYTES, "Too many paths to back up");
         sync(Files.write(work.resolve(JOURNAL), record));
