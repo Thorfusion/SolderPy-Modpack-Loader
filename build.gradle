@@ -47,6 +47,7 @@ jar {
 
 tasks.withType(Jar).configureEach {
     manifest.attributes(
+        'Premain-Class': 'io.github.thorfusion.solderpyloader.SolderPyAgent',
         'Implementation-Title': 'SolderPy Modpack Loader',
         'Implementation-Version': project.version,
         'SolderPy-Distribution': name == 'fileOnlyJar' ? 'file-only' : 'universal'
