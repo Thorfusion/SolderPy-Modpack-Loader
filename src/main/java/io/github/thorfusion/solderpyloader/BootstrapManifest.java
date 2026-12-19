@@ -152,6 +152,7 @@ final class BootstrapManifest {
 
     void validate(String expectedModpack, String expectedTarget, String expectedSource) {
         require("solder.py/bootstrap".equals(schema) && schemaVersion == 1, "Unsupported bootstrap schema");
+        if (source == null) source = "hybrid";
         require(modpack != null && expectedModpack.equals(modpack.slug), "Wrong modpack");
         require(expectedTarget.equals(target) && expectedSource.equals(source), "Wrong manifest target or source");
         require(build != null && LoaderConfig.trim(build.version) != null, "Missing build version");
