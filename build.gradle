@@ -1,8 +1,10 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 import java.nio.file.Files
+import org.gradle.authentication.http.BasicAuthentication
 
 plugins {
     id 'java'
+    id 'maven-publish'
     id 'com.gradleup.shadow' version '9.6.1'
 }
 
@@ -96,3 +98,44 @@ assemble.dependsOn shadowJar, fileOnlyJar
 }
 
 test.exclude 'Smoke.class'
+
+publishing {
+    publications {
+        loader(MavenPublication) {
+            artifactId = 'solderpy-loader'
+            artifact tasks.named('shadowJar')
+            artifact tasks.named('fileOnlyJar')
+            pom {
+                name = 'SolderPy Modpack Loader'
+                description = 'Installs and updates solder.py packages before Minecraft starts.'
+                url = 'https://github.com/Thorfusion/SolderPy-Modpack-Loader'
+                licenses {
+                    license {
+                        name = 'EUPL-1.2 with Commons Clause'
+                        url = 'https://github.com/Thorfusion/SolderPy-Modpack-Loader/blob/main/LICENSE'
+                    }
+                }
+            }
+        }
+    }
+    repositories {
+        maven {
+            name = 'releaseRepository'
+            if (System.getenv('MAVEN_PUBLISH')?.toBoolean()) {
+                def baseUrl = System.getenv('MAVEN_URL')?.trim()?.replaceAll('/+$', '')
+                def repo = System.getenv('MAVEN_REPO')?.trim()?.replaceAll('^/+|/+$', '')
+                if (!baseUrl || !System.getenv('MAVEN_USERNAME') || !System.getenv('MAVEN_PASSWORD')) {
+                    throw new GradleException('Set MAVEN_URL, MAVEN_USERNAME and MAVEN_PASSWORD to publish')
+                }
+                url = uri(repo ? "$baseUrl/$repo" : baseUrl)
+                credentials {
+                    username = System.getenv('MAVEN_USERNAME')
+                    password = System.getenv('MAVEN_PASSWORD')
+                }
+                authentication { basic(BasicAuthentication) }
+            } else {
+                url = layout.buildDirectory.dir('maven-repository')
+            }
+        }
+    }
+}
