@@ -96,7 +96,7 @@ final class BootstrapManifest {
         String label() {
             String title = LoaderConfig.trim(prettyName);
             if (title == null || title.equals(name)) return name + " " + version;
-            return title + " " + version + " (" + name + ")";
+            return title + " " + version + " [" + name + "]";
         }
 
         void owner(String owner) {
