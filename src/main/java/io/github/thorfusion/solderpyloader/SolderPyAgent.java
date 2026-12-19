@@ -3,6 +3,7 @@ package io.github.thorfusion.solderpyloader;
 import java.io.IOException;
 import java.lang.instrument.Instrumentation;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -33,7 +34,7 @@ public final class SolderPyAgent {
     }
 
     private static int launch(RuntimePaths paths, LoaderConfig config) throws InterruptedException {
-        for (Path java : javaExecutables(config.bootstrapJava)) {
+        for (Path java : javaExecutables(config.bootstrapJava, config.bootstrapJavaMajor)) {
             List<String> args = new ArrayList<>();
             args.add(java.toString());
             if ("server".equals(config.target) || Boolean.getBoolean("java.awt.headless")) {
@@ -60,18 +61,28 @@ public final class SolderPyAgent {
         throw new LoaderException("Cannot start the updater. Check bootstrapJava in " + LoaderConfig.FILE);
     }
 
-    static List<Path> javaExecutables(String explicit) {
+    static List<Path> javaExecutables(String explicit, Integer preferred) {
         Set<Path> result = new LinkedHashSet<>();
         add(result, explicit);
         add(result, System.getProperty("solderpy.loader.java"));
         for (int i = 0; i < 8; i++) add(result, System.getProperty("solderpy.loader.java." + i));
+        try {
+            for (Path home : new InstalledJava().find(preferred)) add(result, home.toString());
+        } catch (RuntimeException e) {
+            System.err.println("[SolderPy] Could not scan installed Java runtimes");
+        }
         add(result, System.getProperty("java.home"));
         return new ArrayList<>(result);
     }
 
     private static void add(Set<Path> candidates, String value) {
         if (LoaderConfig.trim(value) == null) return;
-        Path path = Paths.get(value).toAbsolutePath().normalize();
+        Path path;
+        try {
+            path = Paths.get(value).toAbsolutePath().normalize();
+        } catch (InvalidPathException invalid) {
+            return;
+        }
         if (Files.isDirectory(path.resolve("Contents/Home/bin"))) path = path.resolve("Contents/Home");
         if (Files.isDirectory(path.resolve("bin"))) path = path.resolve("bin");
         if (Files.isDirectory(path)) {

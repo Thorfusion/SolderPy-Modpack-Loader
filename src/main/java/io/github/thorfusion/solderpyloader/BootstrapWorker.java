@@ -16,6 +16,7 @@ public final class BootstrapWorker {
             LoaderConfig config = LoaderConfig.load(PathSafety.resolve(paths.game, LoaderConfig.FILE));
             if (!config.enabled) return;
             config.resolveTarget(args.length == 1 ? args[0] : null);
+            System.out.println("[SolderPy] Updater Java " + System.getProperty("java.version"));
             window = new BootstrapWindow("client".equals(config.target));
             new BootstrapEngine(paths, config, window).run();
         } catch (OptionalSelectionScreen.Cancelled cancel) {

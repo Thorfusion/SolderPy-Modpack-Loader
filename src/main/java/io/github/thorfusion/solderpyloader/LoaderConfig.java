@@ -32,7 +32,7 @@ final class LoaderConfig {
     ManifestVerification manifestVerification;
 
     String bootstrapJava;
-    int bootstrapJavaMajor = 25;
+    Integer bootstrapJavaMajor;
     boolean failOpen;
     boolean alwaysHashFiles;
     Limits limits = new Limits();
@@ -112,7 +112,7 @@ final class LoaderConfig {
             }
         }
         bootstrapJava = trim(bootstrapJava);
-        require(bootstrapJavaMajor >= 8, "The bootstrap worker needs Java 8 or newer");
+        require(bootstrapJavaMajor == null || bootstrapJavaMajor >= 8, "The bootstrap worker needs Java 8 or newer");
         require(limits != null, "Missing limits");
         limits.check();
         LoaderDistribution.validate(this);
