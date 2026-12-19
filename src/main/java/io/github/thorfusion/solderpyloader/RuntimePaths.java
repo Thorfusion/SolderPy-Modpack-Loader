@@ -18,8 +18,11 @@ final class RuntimePaths {
 
     static RuntimePaths locate(Class<?> anchor) {
         try {
-            Path jar = Paths.get(anchor.getProtectionDomain().getCodeSource().getLocation().toURI());
-            return new RuntimePaths(Paths.get(""), jar);
+            Path jar = Paths.get(anchor.getProtectionDomain().getCodeSource().getLocation().toURI()).toAbsolutePath();
+            Path parent = jar.getParent();
+            Path game = parent != null && "mods".equalsIgnoreCase(String.valueOf(parent.getFileName()))
+                ? parent.getParent() : Paths.get("");
+            return new RuntimePaths(game, jar);
         } catch (URISyntaxException e) {
             throw new LoaderException("Cannot find the loader JAR", e);
         }
