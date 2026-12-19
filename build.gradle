@@ -58,6 +58,8 @@ tasks.withType(Jar).configureEach {
 
 tasks.withType(ShadowJar).configureEach {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    // Forge 1.20.1 opens META-INF/versions if this flag is present. We ship only Java 8 classes.
+    addMultiReleaseAttribute = false
     minimize()
     def prefix = 'io.github.thorfusion.solderpyloader.internal'
     relocate 'com.google.gson', prefix + '.gson'
