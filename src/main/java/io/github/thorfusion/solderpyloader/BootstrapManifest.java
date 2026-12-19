@@ -127,6 +127,11 @@ final class BootstrapManifest {
             return "jar".equals(format);
         }
 
+        String installKey() {
+            return jar() ? "jar:" + PathSafety.normalizeRelative(path, false)
+                : "solder_zip:" + PathSafety.normalizeRelative(extractTo == null ? "." : extractTo, true);
+        }
+
         void validate(String name) {
             require(md5 != null && md5.matches("(?i)[0-9a-f]{32}"), "Missing or invalid MD5 for " + name);
             md5 = PathSafety.key(md5);
