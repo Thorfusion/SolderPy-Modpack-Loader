@@ -3,6 +3,7 @@ package io.github.thorfusion.solderpyloader;
 import com.google.gson.JsonObject;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -55,6 +56,13 @@ final class InstalledState {
     boolean matches(LoaderConfig config) {
         return matchesSelectionContext(config)
             && Objects.equals(launcherOwnedMemberships, config.launcherOwnedMemberships);
+    }
+
+    void save(Path directory) throws IOException {
+        byte[] json = JsonSupport.GSON.toJson(this).getBytes(StandardCharsets.UTF_8);
+        require(json.length <= MAX_BYTES, "Installation state exceeds the size limit");
+        Files.createDirectories(directory);
+        Files.write(PathSafety.resolve(directory, FILE), json);
     }
 
     static class RememberedSelection {
