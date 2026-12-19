@@ -66,6 +66,7 @@ final class BootstrapManifest {
     }
 
     static class Package {
+        long id;
         @SerializedName("membership_id") long membershipId;
         @SerializedName("pretty_name") String prettyName;
         @SerializedName("install_owner") String installOwner;
@@ -226,13 +227,17 @@ final class BootstrapManifest {
     // Reconstruct native delivery from the full, signed build in that case.
     boolean applyTechnicZipFallback() {
         boolean zipMod = false;
+        Set<Long> nativeIds = new HashSet<>();
         for (Package item : packages) {
             if ("ignored".equals(item.installOwner) || item.selection.groupKey != null
                     || item.selection.state != 0) continue;
             boolean needsZip = "MOD".equals(item.packageType()) && !item.download.jar();
             if (needsZip) zipMod = true;
             item.owner(needsZip ? "loader" : "launcher");
+            if (!needsZip) nativeIds.add(item.membershipId);
         }
+        selectionPolicy.requiredMemberships.removeAll(nativeIds);
+        selectionPolicy.defaultMemberships.removeAll(nativeIds);
         return zipMod;
     }
 }

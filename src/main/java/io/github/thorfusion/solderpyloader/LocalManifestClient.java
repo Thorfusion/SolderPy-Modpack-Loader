@@ -6,13 +6,25 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 
-final class LocalManifestClient {
+final class LocalManifestClient implements ManifestSource {
     private final Path game;
     private final LoaderConfig config;
 
     LocalManifestClient(Path game, LoaderConfig config) {
         this.game = game;
         this.config = config;
+    }
+
+    @Override
+    public BootstrapManifest load(InstalledState previous, InstalledState next, boolean compatible) throws IOException {
+        return read();
+    }
+
+    @Override
+    public BootstrapManifest previousManifest(InstalledState state) throws IOException {
+        BootstrapManifest local = read();
+        LoaderException.require(local.manifestHash.equals(state.manifestHash), "Local manifest has changed");
+        return local;
     }
 
     BootstrapManifest read() throws IOException {
