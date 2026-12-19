@@ -1,0 +1,60 @@
+name: Build
+
+on:
+  push:
+    branches: ['**']
+    paths-ignore: ['**/README.md']
+  pull_request:
+    paths-ignore: ['**/README.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runner:
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/select-runner.yml
+    with:
+      allow-self-hosted: ${{ github.event_name != 'pull_request' }}
+      probe-ref: ${{ github.event.repository.default_branch }}
+
+  build:
+    needs: runner
+    runs-on: ${{ needs.runner.outputs.runner }}
+    timeout-minutes: 30
+    env:
+      BUILD_VER: ${{ github.event_name == 'pull_request' && format('pr-{0}-{1}', github.event.number, github.run_number) || github.run_number }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew --no-daemon clean check
+      - name: Publish development builds
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          MAVEN_PUBLISH: 'true'
+          MAVEN_URL: ${{ secrets.MAVEN_URL }}
+          MAVEN_REPO: ${{ secrets.MAVEN_DEVREPO }}
+          MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
+          MAVEN_PASSWORD: ${{ secrets.MAVEN_TOKEN }}
+        run: |
+          if [[ -n "$MAVEN_URL" && -n "$MAVEN_USERNAME" && -n "$MAVEN_PASSWORD" ]]; then
+            ./gradlew --no-daemon publish
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: solderpy-loader-${{ env.BUILD_VER }}
+          path: |
+            build/libs/solderpy-loader-*.jar
+            !build/libs/*-thin.jar
+          if-no-files-found: error
+          retention-days: 14

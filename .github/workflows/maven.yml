@@ -1,0 +1,110 @@
+name: Publish release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+
+jobs:
+  runner:
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/select-runner.yml
+    with:
+      probe-ref: ${{ github.event.release.tag_name }}
+
+  build:
+    needs: runner
+    runs-on: ${{ needs.runner.outputs.runner }}
+    environment: release
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
+      - name: Check release tag
+        shell: bash
+        run: |
+          if [[ "$VERSION" != "$(sed -n 's/^mod_version=//p' gradle.properties | tr -d '\r')" ]]; then
+            echo "The release tag must match mod_version in gradle.properties"
+            exit 1
+          fi
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew --no-daemon clean check
+      - name: Publish to Maven
+        env:
+          MAVEN_PUBLISH: 'true'
+          MAVEN_URL: ${{ secrets.MAVEN_URL }}
+          MAVEN_REPO: ${{ secrets.MAVEN_REPO }}
+          MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
+          MAVEN_PASSWORD: ${{ secrets.MAVEN_TOKEN }}
+        run: ./gradlew --no-daemon publish
+      - name: Attach both JARs to GitHub
+        uses: Kira-NT/mc-publish@52307b03863581dec6b652b83e597aec02ebb075 # v3.3.1
+        with:
+          github-token: ${{ github.token }}
+          github-tag: ${{ env.VERSION }}
+          github-generate-changelog: false
+          version: ${{ env.VERSION }}
+          files: |
+            build/libs/solderpy-loader-${{ env.VERSION }}.jar
+            build/libs/solderpy-loader-${{ env.VERSION }}-file-only.jar
+      - uses: actions/upload-artifact@v7
+        if: github.event.release.prerelease == false
+        with:
+          name: platform
+          path: build/libs/solderpy-loader-${{ env.VERSION }}-file-only.jar
+          if-no-files-found: error
+          retention-days: 1
+
+  platforms:
+    if: github.event.release.prerelease == false
+    needs: [runner, build]
+    runs-on: ${{ needs.runner.outputs.runner }}
+    timeout-minutes: 30
+    environment: release
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: platform
+          path: output
+      - name: Publish file-only JAR to Modrinth and CurseForge
+        uses: Kira-NT/mc-publish@52307b03863581dec6b652b83e597aec02ebb075 # v3.3.1
+        with:
+          modrinth-id: 5LpwENAj
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          modrinth-dependencies: zCFNaupz(required)
+          modrinth-loaders: java-agent
+          curseforge-id: '1702825'
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          curseforge-dependencies: 1491728(required)
+          loaders: |
+            forge
+            neoforge
+            fabric
+            quilt
+          files: output/solderpy-loader-${{ github.event.release.tag_name }}-file-only.jar
+          name: SolderPy Modpack Loader ${{ github.event.release.tag_name }}
+          version: ${{ github.event.release.tag_name }}
+          version-type: release
+          changelog: ${{ github.event.release.body }}
+          game-versions: '>=1.6.4'
+          game-version-filter: releases
+          java: '8'
+          environment: client | server
+          retry-attempts: 2
