@@ -1,10 +1,6 @@
 package io.github.thorfusion.solderpyloader;
 
-import org.apache.commons.io.IOUtils;
-
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -17,6 +13,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -74,11 +71,8 @@ final class InstallTransaction implements AutoCloseable {
         journal.stateExisted = Files.isRegularFile(state);
         long bytes = journal.stateExisted ? Files.size(state) : 0;
         byte[] updated = next.encode();
-        if (installs.isEmpty() && removals.isEmpty() && bytes == updated.length) {
-            try (InputStream saved = Files.newInputStream(state)) {
-                if (IOUtils.contentEquals(saved, new ByteArrayInputStream(updated))) return;
-            }
-        }
+        if (installs.isEmpty() && removals.isEmpty() && bytes == updated.length
+                && Arrays.equals(updated, Files.readAllBytes(state))) return;
         Set<String> unique = new HashSet<>();
         for (String name : installs) journal.entries.add(entry(name, "install", unique));
         for (String name : removals) journal.entries.add(entry(name, "remove", unique));

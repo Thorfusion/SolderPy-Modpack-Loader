@@ -1,7 +1,7 @@
 package io.github.thorfusion.solderpyloader;
 
-import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
-import org.apache.commons.compress.archivers.zip.ZipFile;
+import org.apache.tools.zip.ZipEntry;
+import org.apache.tools.zip.ZipFile;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -43,7 +43,7 @@ final class SafeZipExtractor {
 
     Prepared prepare(Path archive, String root) throws IOException {
         Prepared plan = new Prepared(archive, root);
-        try (ZipFile zip = open(archive)) {
+        try (ZipFile zip = new ZipFile(archive.toFile(), "UTF-8")) {
             inspect(zip, plan, null);
         }
         return plan;
@@ -52,11 +52,11 @@ final class SafeZipExtractor {
     Map<String, String> extract(Prepared plan, Path staging) throws IOException {
         Map<String, String> hashes = new LinkedHashMap<>();
         byte[] buffer = new byte[65536];
-        try (ZipFile zip = open(plan.archive)) {
-            Map<String, ZipArchiveEntry> entries = new LinkedHashMap<>();
+        try (ZipFile zip = new ZipFile(plan.archive.toFile(), "UTF-8")) {
+            Map<String, ZipEntry> entries = new LinkedHashMap<>();
             inspect(zip, plan, entries);
             require(entries.size() == plan.files.size(), "Missing ZIP entries");
-            for (Map.Entry<String, ZipArchiveEntry> entry : entries.entrySet()) {
+            for (Map.Entry<String, ZipEntry> entry : entries.entrySet()) {
                 String name = entry.getKey();
                 Path output = PathSafety.resolve(staging, name);
                 Files.createDirectories(output.getParent());
@@ -66,18 +66,14 @@ final class SafeZipExtractor {
         return hashes;
     }
 
-    private ZipFile open(Path archive) throws IOException {
-        return ZipFile.builder().setPath(archive).setMaxNumberOfDisks(1).get();
-    }
-
-    private void inspect(ZipFile zip, Prepared plan, Map<String, ZipArchiveEntry> entries) {
+    private void inspect(ZipFile zip, Prepared plan, Map<String, ZipEntry> entries) {
         Set<String> names = new HashSet<>();
-        Enumeration<ZipArchiveEntry> all = zip.getEntries();
+        Enumeration<ZipEntry> all = zip.getEntries();
         while (all.hasMoreElements()) {
-            ZipArchiveEntry entry = all.nextElement();
+            ZipEntry entry = all.nextElement();
             require(names.size() < maxEntries, "Too many ZIP entries");
             int type = entry.getUnixMode() & 0170000;
-            require(!entry.isUnixSymlink() && (type == 0 || type == 0100000 || type == 0040000)
+            require((type == 0 || type == (entry.isDirectory() ? 0040000 : 0100000))
                 && zip.canReadEntryData(entry), "Unsupported ZIP entry or link");
             String name = entry.getName();
             if (entry.isDirectory()) name = name.substring(0, name.length() - 1);
@@ -96,7 +92,7 @@ final class SafeZipExtractor {
         }
     }
 
-    private String write(ZipFile zip, ZipArchiveEntry entry, Path output, byte[] buffer) throws IOException {
+    private String write(ZipFile zip, ZipEntry entry, Path output, byte[] buffer) throws IOException {
         MessageDigest md5 = Hashes.digest("MD5");
         CRC32 crc = new CRC32();
         long remaining = entry.getSize();

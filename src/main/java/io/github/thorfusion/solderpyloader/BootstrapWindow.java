@@ -16,11 +16,8 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.GraphicsEnvironment;
-import java.awt.Image;
 import java.net.URL;
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -46,15 +43,8 @@ final class BootstrapWindow implements AutoCloseable {
         }
         frame = new JFrame("SolderPy Modpack Loader");
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
-        URL logo = getClass().getResource("/assets/solderpyloader/icon.png");
-        if (logo != null) {
-            Image image = new ImageIcon(logo).getImage();
-            List<Image> icons = new ArrayList<>();
-            for (int size : new int[]{16, 24, 32, 48, 64, 128, 256}) {
-                icons.add(image.getScaledInstance(size, size, Image.SCALE_SMOOTH));
-            }
-            frame.setIconImages(icons);
-        }
+        URL logo = getClass().getResource("/solderpy-loader-logo.png");
+        if (logo != null) frame.setIconImage(new ImageIcon(logo).getImage());
         JPanel body = new JPanel(new BorderLayout(0, 12));
         body.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
         status = new JLabel("Starting updater");
