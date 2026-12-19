@@ -1,4 +1,5 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+import java.nio.file.Files
 
 plugins {
     id 'java'
@@ -79,3 +80,18 @@ tasks.register('fileOnlyJar', ShadowJar) {
 }
 
 assemble.dependsOn shadowJar, fileOnlyJar
+
+['shadowJar', 'fileOnlyJar'].each { artifact ->
+    def smoke = tasks.register("smoke" + artifact.capitalize(), JavaExec) {
+        group = 'verification'
+        classpath = files(sourceSets.test.output, tasks.named(artifact).flatMap { it.archiveFile })
+        mainClass = 'Smoke'
+        systemProperty 'java.awt.headless', 'true'
+        doFirst {
+            workingDir = Files.createTempDirectory(temporaryDir.toPath(), 'instance').toFile()
+        }
+    }
+    test.dependsOn smoke
+}
+
+test.exclude 'Smoke.class'
