@@ -4,6 +4,7 @@ import io.github.thorfusion.solderpyloader.BootstrapWorker;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
 
@@ -30,8 +31,12 @@ public class Smoke {
                 "\"url\":\"http://127.0.0.1:" + server.getAddress().getPort() + "/test.jar\"}}]}}";
             Files.createDirectory(Paths.get("config"));
             Files.write(Paths.get("config/solderpy-loader.json"), config.getBytes(StandardCharsets.UTF_8));
-            BootstrapWorker.main(new String[]{"server"});
-            if (!Arrays.equals(file, Files.readAllBytes(Paths.get("mods/test.jar")))) {
+            Path jar = Paths.get(BootstrapWorker.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            Path loader = Files.copy(jar, Files.createDirectory(Paths.get("mods")).resolve("SolderPy Loader.jar"));
+            String java = Paths.get(System.getProperty("java.home"), "bin", "java").toString();
+            int exit = new ProcessBuilder(java, "-javaagent:" + loader + "=server", "-version")
+                .inheritIO().start().waitFor();
+            if (exit != 0 || !Arrays.equals(file, Files.readAllBytes(Paths.get("mods/test.jar")))) {
                 throw new AssertionError("Installed file does not match the download");
             }
         } finally {

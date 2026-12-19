@@ -11,6 +11,8 @@ starts loading mods. Runs on clients and dedicated servers.
 
 ## Installation
 
+Use the same loader JAR on Windows, Linux and macOS.
+
 1. Export the pack from solder.py with **SolderPy Modpack Loader** selected.
 2. Put one loader JAR and one [Relauncher](https://github.com/juanmuscaria/relauncher/releases/tag/1.1.0)
    JAR directly in `mods/`. Skip files already included in the export.
@@ -40,7 +42,7 @@ as `2.10.3` to pin it. The resolved version is saved in
 
 ### Crucible
 
-Tested with [Crucible dev-283](https://github.com/CrucibleMC/Crucible/releases/tag/staging-cd1de3d)
+Tested on Windows and Linux with [Crucible dev-283](https://github.com/CrucibleMC/Crucible/releases/tag/staging-cd1de3d)
 and Relauncher 1.1.0. Use the server JAR and libraries from the same release.
 
 | JVM | Command | Compatibility mods used in testing |
@@ -83,6 +85,10 @@ Leave `clientId` unset in shared configs.
 
 The universal client checks the launcher opt-in, installation directory, pack
 slug and cached Solder API address before sending `cid` on manifest requests.
+It reads [Technic's settings](https://github.com/TechnicPack/LauncherV3/blob/8812d3dce848a7321da4a9927cae417126a6ba84/src/main/java/net/technicpack/utilslib/OperatingSystem.java)
+from `%APPDATA%\.technic` on Windows, `~/.technic` on Linux or
+`~/Library/Application Support/technic` on macOS. Portable installs use their
+own settings.
 A local `clientId` overrides detection. Never distribute a client ID or API key.
 
 Technic installs its native files. The loader locates those mods by MD5, so
@@ -143,13 +149,15 @@ launch paths, `java.versions = 8, 21` lets the current JVM stay in use.
 
 The updater runs in a separate JVM. `bootstrapJavaMajor` defaults to 25.
 Use `bootstrapJava` to specify a Java home, bin directory or executable.
+On macOS you can also select the `.jdk` bundle containing `Contents/Home`.
 The loader falls back to the game's Java if no preferred runtime is available.
 
 ## Building
 
 Use JDK 25 and `./gradlew check` or `.\gradlew.bat check` on Windows.
-Both Java 8 compatible JARs land in `build/libs/`. The same small smoke
-test runs each packaged loader against a local manifest and HTTP download.
+Both Java 8 compatible JARs land in `build/libs/`. CI runs the smoke test on
+Linux, macOS and Windows. It starts each packaged loader as a Java agent
+and checks the file installed from a local manifest and HTTP download.
 
 `./gradlew publish` writes to `build/maven-repository/` by default. GitHub
 release tags must match `mod_version` in `gradle.properties`. A prerelease

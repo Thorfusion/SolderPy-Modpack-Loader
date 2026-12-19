@@ -23,7 +23,14 @@ jobs:
 
   build:
     needs: runner
-    runs-on: ${{ needs.runner.outputs.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-latest, windows-latest]
+        include:
+          - runner: ${{ needs.runner.outputs.runner }}
+            publish: true
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     env:
       BUILD_VER: ${{ github.event_name == 'pull_request' && format('pr-{0}-{1}', github.event.number, github.run_number) || github.run_number }}
@@ -37,8 +44,9 @@ jobs:
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v6
       - run: ./gradlew --no-daemon clean check
+        shell: bash
       - name: Publish development builds
-        if: github.event_name != 'pull_request'
+        if: matrix.publish && github.event_name != 'pull_request'
         shell: bash
         env:
           MAVEN_PUBLISH: 'true'
@@ -51,6 +59,7 @@ jobs:
             ./gradlew --no-daemon publish
           fi
       - uses: actions/upload-artifact@v7
+        if: matrix.publish
         with:
           name: solderpy-loader-${{ env.BUILD_VER }}
           path: build/libs/solderpy-loader-*.jar
