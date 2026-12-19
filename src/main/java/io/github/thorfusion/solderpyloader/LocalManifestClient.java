@@ -16,12 +16,12 @@ final class LocalManifestClient implements ManifestSource {
     }
 
     @Override
-    public BootstrapManifest load(InstalledState previous, InstalledState next, boolean compatible) throws IOException {
+    public BootstrapManifest load(InstalledState previous, InstalledState next) throws IOException {
         return read();
     }
 
     @Override
-    public BootstrapManifest previousManifest(InstalledState state) throws IOException {
+    public BootstrapManifest verify(InstalledState state) throws IOException {
         BootstrapManifest local = read();
         LoaderException.require(local.manifestHash.equals(state.manifestHash), "Local manifest has changed");
         return local;

@@ -4,7 +4,6 @@ import com.google.gson.JsonObject;
 
 final class LoaderDistribution {
     static ManifestSource manifestSource(RuntimePaths paths, LoaderConfig config) {
-        validate(config);
         return new LocalManifestClient(paths.game, config);
     }
 

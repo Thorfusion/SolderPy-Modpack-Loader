@@ -3,7 +3,7 @@ package io.github.thorfusion.solderpyloader;
 import java.io.IOException;
 
 interface ManifestSource {
-    BootstrapManifest load(InstalledState previous, InstalledState next, boolean compatible) throws IOException;
+    BootstrapManifest load(InstalledState previous, InstalledState next) throws IOException;
 
-    BootstrapManifest previousManifest(InstalledState state) throws IOException;
+    BootstrapManifest verify(InstalledState state) throws IOException;
 }

@@ -17,56 +17,41 @@ final class BootstrapClient implements ManifestSource {
     private final LoaderConfig config;
     private final String clientId;
 
-    BootstrapClient(LoaderConfig config) {
-        this(config, null);
-    }
-
     BootstrapClient(LoaderConfig config, Path game) {
         this.config = config;
-        clientId = game == null ? config.clientId
-            : TechnicClientId.resolve(config, game, TechnicClientId.settingsDirectory());
+        clientId = TechnicClientId.resolve(config, game, TechnicClientId.settingsDirectory());
     }
 
     @Override
-    public BootstrapManifest load(InstalledState previous, InstalledState next, boolean compatible) throws IOException {
+    public BootstrapManifest load(InstalledState previous, InstalledState next) throws IOException {
         verifyCapability();
         BootstrapManifest cached = null;
-        if (compatible && previous.signedManifest != null) {
+        if (previous != null && previous.signedManifest != null) {
             try {
-                cached = previousManifest(previous);
+                cached = verify(previous);
             } catch (LoaderException ignored) {
                 // Fetch a full response if the key changed or the cached copy was edited.
             }
         }
 
         String etag = cached == null || previous.technicZipFallback ? null : previous.etag;
-        ManifestResponse response = fetchManifest(cached == null ? null : cached.build.version, etag);
-        if (response == null) {
-            require(cached != null && etag != null, "Unexpected HTTP 304 without a verified manifest");
-            next.etag = etag;
-            next.signedManifest = previous.signedManifest;
-            return cached;
-        }
-        next.signedManifest = response.json;
-        next.technicZipFallback = response.fallback;
-        next.etag = response.fallback ? null : response.etag;
-        return response.manifest;
+        BootstrapManifest current = fetchManifest(cached == null ? null : cached.build.version, etag, next);
+        if (current != null) return current;
+        next.etag = etag;
+        next.signedManifest = previous.signedManifest;
+        return cached;
     }
 
     @Override
-    public BootstrapManifest previousManifest(InstalledState state) {
-        return parse(state.signedManifest, state.technicZipFallback);
-    }
-
-    private BootstrapManifest parse(JsonObject json, boolean fallback) {
-        ManifestVerifier.verify(json, config.manifestVerification);
-        BootstrapManifest manifest = BootstrapManifest.read(json, config);
+    public BootstrapManifest verify(InstalledState state) {
+        ManifestVerifier.verify(state.signedManifest, config.manifestVerification);
+        BootstrapManifest manifest = BootstrapManifest.read(state.signedManifest, config);
         require(manifest.manifestHash != null && manifest.manifestHash.matches("[a-fA-F0-9]{64}"),
             "Invalid manifest hash");
         if (!"latest".equals(config.build) && !"recommended".equals(config.build)) {
             require(config.build.equals(manifest.build.version), "The signed build does not match the pinned version");
         }
-        if (fallback) {
+        if (state.technicZipFallback) {
             require(canRetryTechnic() && manifest.applyTechnicZipFallback(),
                 "HTTP 422. No required ZIP-only mod in the signed Technic build");
         }
@@ -92,7 +77,7 @@ final class BootstrapClient implements ManifestSource {
         }
     }
 
-    ManifestResponse fetchManifest(String from, String etag) throws IOException {
+    BootstrapManifest fetchManifest(String from, String etag, InstalledState next) throws IOException {
         ManifestVerifier.requireConfigured(config.manifestVerification);
         boolean fallback = false;
         while (true) {
@@ -115,8 +100,10 @@ final class BootstrapClient implements ManifestSource {
                     continue;
                 }
                 if (status != 200) throw statusError(status);
-                JsonObject json = JsonSupport.read(http.getInputStream(), JsonSupport.MANIFEST_LIMIT);
-                return new ManifestResponse(json, parse(json, fallback), http.getHeaderField("ETag"), fallback);
+                next.signedManifest = JsonSupport.read(http.getInputStream(), JsonSupport.MANIFEST_LIMIT);
+                next.technicZipFallback = fallback;
+                next.etag = fallback ? null : http.getHeaderField("ETag");
+                return verify(next);
             } finally {
                 http.disconnect();
             }
@@ -159,20 +146,6 @@ final class BootstrapClient implements ManifestSource {
             return URLEncoder.encode(value, "UTF-8").replace("+", "%20");
         } catch (UnsupportedEncodingException e) {
             throw new AssertionError(e);
-        }
-    }
-
-    static class ManifestResponse {
-        final JsonObject json;
-        final BootstrapManifest manifest;
-        final String etag;
-        final boolean fallback;
-
-        ManifestResponse(JsonObject json, BootstrapManifest manifest, String etag, boolean fallback) {
-            this.json = json;
-            this.manifest = manifest;
-            this.etag = etag;
-            this.fallback = fallback;
         }
     }
 }

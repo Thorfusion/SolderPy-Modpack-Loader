@@ -63,11 +63,9 @@ final class BootstrapManifest {
     static class Choice {
         @SerializedName("membership_id") long membershipId;
         String slug;
-        @SerializedName("selected_by_default") boolean selectedByDefault;
     }
 
     static class Package {
-        long id;
         @SerializedName("membership_id") long membershipId;
         @SerializedName("pretty_name") String prettyName;
         @SerializedName("install_owner") String installOwner;
@@ -109,8 +107,6 @@ final class BootstrapManifest {
     static class Selection {
         int state;
         @SerializedName("group_key") String groupKey;
-        @SerializedName("group_id") Long groupId;
-        @SerializedName("selected_by_default") boolean selectedByDefault;
     }
 
     static class Dependency {

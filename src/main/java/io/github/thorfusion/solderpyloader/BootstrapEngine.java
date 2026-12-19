@@ -48,12 +48,11 @@ final class BootstrapEngine {
     private void update() throws IOException {
         status.accept("Checking " + config.modpack + " for updates");
         InstalledState previous = InstalledState.load(paths.dataDirectory());
-        boolean compatible = previous.matches(config);
         ManifestSource source = LoaderDistribution.manifestSource(paths, config);
         InstalledState next = new InstalledState();
         BootstrapManifest manifest;
         try {
-            manifest = source.load(previous, next, compatible);
+            manifest = source.load(previous.matches(config) ? previous : null, next);
         } catch (IOException e) {
             if (config.failOpen && previousIntact()) return;
             throw e;
@@ -120,8 +119,8 @@ final class BootstrapEngine {
         try {
             InstalledState state = InstalledState.load(paths.dataDirectory());
             if (!state.matches(config)) return false;
-            BootstrapManifest previous = LoaderDistribution.manifestSource(paths, config).previousManifest(state);
-            if (!canReuse(previous, state)) return false;
+            BootstrapManifest previous = LoaderDistribution.manifestSource(paths, config).verify(state);
+            if (!sameManifest(state, previous) || state.selectedMemberships == null) return false;
             List<Package> selected = SelectionResolver.resolve(previous, state.selectedMemberships);
             if (!new Installer(paths, config, previous, status).intact(selected, state)) return false;
             status.accept("Update unavailable. Using verified build " + state.build);
