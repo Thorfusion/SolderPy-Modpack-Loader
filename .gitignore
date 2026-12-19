@@ -1,0 +1,13 @@
+/.gradle/
+/.idea/
+/build/
+/out/
+/run/
+/local/
+*.iml
+*.log
+hs_err_pid*
+/src/test/*
+!/src/test/java/
+/src/test/java/*
+!/src/test/java/Smoke.java
