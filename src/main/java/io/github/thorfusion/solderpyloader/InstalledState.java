@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 
 import static io.github.thorfusion.solderpyloader.LoaderException.require;
@@ -29,8 +30,9 @@ final class InstalledState {
     JsonObject signedManifest;
     List<Long> selectedMemberships;
     List<RememberedSelection> selectedOptions;
-    Map<String, FileMetadata> launcherFileMetadata = new LinkedHashMap<>();
-    Map<String, Receipt> receipts = new LinkedHashMap<>();
+    // Disk scans, cached checks and repairs can discover the same files in different orders.
+    Map<String, FileMetadata> launcherFileMetadata = new TreeMap<>();
+    Map<String, Receipt> receipts = new TreeMap<>();
 
     static InstalledState load(Path directory) throws IOException {
         Path file = PathSafety.resolve(directory, FILE);
@@ -40,7 +42,7 @@ final class InstalledState {
         if (json.has("signedManifest") && json.get("signedManifest").isJsonNull()) json.remove("signedManifest");
         InstalledState state = JsonSupport.decode(json, InstalledState.class);
         require(state.version == 1 && state.receipts != null, "Unrecognized installation state");
-        if (state.launcherFileMetadata == null) state.launcherFileMetadata = new LinkedHashMap<>();
+        if (state.launcherFileMetadata == null) state.launcherFileMetadata = new TreeMap<>();
         for (Receipt receipt : state.receipts.values()) {
             require(receipt != null && receipt.files != null, "Invalid package receipt");
             if (receipt.hashes == null) receipt.hashes = new LinkedHashMap<>();
