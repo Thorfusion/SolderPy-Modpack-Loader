@@ -65,6 +65,7 @@ final class LoaderConfig {
 
     static LoaderConfig load(Path file) throws IOException {
         JsonObject json = JsonSupport.read(file, JsonSupport.MANIFEST_LIMIT);
+        if (json.has("manifest") && json.get("manifest").isJsonNull()) json.remove("manifest");
         require(!json.has("apiKey") && !json.has("api_key") && !json.has("k"),
             "Remove the API key from the loader configuration");
         require(!json.has("selections"), "Optional selections belong in the manifest");

@@ -25,6 +25,12 @@ import java.util.regex.Pattern;
 import static io.github.thorfusion.solderpyloader.LoaderException.require;
 
 final class DownloadManager {
+    static final class DownloadFailure extends LoaderException {
+        DownloadFailure(String message) {
+            super(message);
+        }
+    }
+
     private static final Pattern RANGE = Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)");
     private final long limit;
     private final Path cache;
@@ -103,7 +109,7 @@ final class DownloadManager {
                 }
             }
         }
-        throw new LoaderException("Download failed for " + item.label() + " from " + reason);
+        throw new DownloadFailure("Download failed for " + item.label() + " from " + reason);
     }
 
     private void transfer(URI uri, Download file, Path partial) throws IOException {

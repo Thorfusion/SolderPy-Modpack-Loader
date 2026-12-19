@@ -218,6 +218,8 @@ final class BootstrapManifest {
             boolean nativeFile = remaining.remove(item.membershipId);
             require(!nativeFile || item.selection.groupKey == null,
                 "The launcher cannot choose a group option for " + item.name);
+            require(!nativeFile || item.launcherOwned() || !"PLUGIN".equals(item.packageType()),
+                "A native mod list cannot install " + item.name + " under plugins/");
             item.owner(nativeFile ? "launcher" : "loader");
         }
         require(remaining.isEmpty(), "Unknown launcher-owned membership");

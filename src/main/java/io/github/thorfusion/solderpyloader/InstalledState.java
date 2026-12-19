@@ -35,7 +35,10 @@ final class InstalledState {
     static InstalledState load(Path directory) throws IOException {
         Path file = PathSafety.resolve(directory, FILE);
         if (Files.notExists(file)) return new InstalledState();
-        InstalledState state = JsonSupport.decode(JsonSupport.read(file, MAX_BYTES), InstalledState.class);
+        JsonObject json = JsonSupport.read(file, MAX_BYTES);
+        // Gson treats a JSON null as a JsonNull rather than a nullable JsonObject.
+        if (json.has("signedManifest") && json.get("signedManifest").isJsonNull()) json.remove("signedManifest");
+        InstalledState state = JsonSupport.decode(json, InstalledState.class);
         require(state.version == 1 && state.receipts != null, "Unrecognized installation state");
         if (state.launcherFileMetadata == null) state.launcherFileMetadata = new LinkedHashMap<>();
         for (Receipt receipt : state.receipts.values()) {
