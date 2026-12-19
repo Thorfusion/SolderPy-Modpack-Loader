@@ -63,12 +63,13 @@ tasks.withType(Jar).configureEach {
 
 tasks.withType(ShadowJar).configureEach {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    minimize()
     def prefix = 'io.github.thorfusion.solderpyloader.internal'
     relocate 'com.google.gson', prefix + '.gson'
     ['compress', 'io', 'lang3', 'codec'].each {
         relocate "org.apache.commons.$it", prefix + '.' + it
     }
-    exclude 'META-INF/NOTICE', 'META-INF/NOTICE.txt'
+    exclude 'META-INF/NOTICE', 'META-INF/NOTICE.txt', 'META-INF/versions/**/module-info.class'
 }
 
 shadowJar {
