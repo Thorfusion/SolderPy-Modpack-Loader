@@ -71,7 +71,7 @@ final class Installer {
                 current = receipt(item, Collections.singletonMap(file.path, file.md5));
                 current.fileMetadata.put(file.path, FileMetadata.read(jar, file.path));
             }
-            claim(claimed, item, current.files);
+            for (String name : current.files) claim(claimed, item, name);
             next.receipts.put(item.name, current);
         }
 
@@ -104,14 +104,17 @@ final class Installer {
         if (receipt == null || !receipt.matches(item)) return false;
         if (item.download.jar() && (!Collections.singletonList(item.download.path).equals(receipt.files)
             || !item.download.md5.equalsIgnoreCase(receipt.hashes.get(item.download.path)))) return false;
-        if (!item.enforcesOnLaunch()) return true;
+        boolean enforce = item.enforcesOnLaunch();
         for (String name : receipt.files) {
             Path file = paths.output(name);
-            if (!Files.isRegularFile(file)) return false;
-            FileMetadata info = FileMetadata.read(file, name);
-            if (!alwaysHash && info.unchanged(receipt.fileMetadata.get(name))) continue;
-            if (!matches(file, receipt.hashes.get(name))) return false;
-            receipt.fileMetadata.put(name, info);
+            if (enforce) {
+                if (!Files.isRegularFile(file)) return false;
+                FileMetadata info = FileMetadata.read(file, name);
+                if (alwaysHash || !info.unchanged(receipt.fileMetadata.get(name))) {
+                    if (!matches(file, receipt.hashes.get(name))) return false;
+                    receipt.fileMetadata.put(name, info);
+                }
+            }
         }
         return true;
     }
@@ -152,10 +155,10 @@ final class Installer {
                 size = plan.expandedBytes;
                 names = plan.files.keySet();
             }
-            claim(claimed, item, names);
             bytes = DiskSpace.add(bytes, size);
             for (String name : names) {
                 Path output = paths.output(name);
+                claim(claimed, item, name);
                 if (Files.exists(output)) bytes = DiskSpace.add(bytes, Files.size(output));
             }
         }
@@ -191,13 +194,10 @@ final class Installer {
         }
     }
 
-    private void claim(Set<String> claimed, Package item, Collection<String> names) throws IOException {
-        for (String name : names) {
-            paths.output(name);
-            require(!mods.launcherOwns(item.name, name),
-                item.label() + " conflicts with a launcher-owned mod at " + name);
-            require(claimed.add(PathSafety.key(name)), "Multiple packages want to install " + name);
-        }
+    private void claim(Set<String> claimed, Package item, String name) {
+        require(!mods.launcherOwns(item.name, name),
+            item.label() + " conflicts with a launcher-owned mod at " + name);
+        require(claimed.add(PathSafety.key(name)), "Multiple packages want to install " + name);
     }
 
     private Set<String> obsolete(InstalledState previous, Set<String> claimed) throws IOException {

@@ -51,6 +51,7 @@ final class SafeZipExtractor {
 
     Map<String, String> extract(Prepared plan, Path staging) throws IOException {
         Map<String, String> hashes = new LinkedHashMap<>();
+        Set<Path> directories = new HashSet<>();
         byte[] buffer = new byte[65536];
         try (ZipFile zip = new ZipFile(plan.archive.toFile(), "UTF-8")) {
             Map<String, ZipEntry> entries = new LinkedHashMap<>();
@@ -58,8 +59,13 @@ final class SafeZipExtractor {
             require(entries.size() == plan.files.size(), "Missing ZIP entries");
             for (Map.Entry<String, ZipEntry> entry : entries.entrySet()) {
                 String name = entry.getKey();
-                Path output = PathSafety.resolve(staging, name);
-                Files.createDirectories(output.getParent());
+                Path output = staging.resolve(name);
+                // Staging is private and links are rejected. Check each parent once, then use CREATE_NEW.
+                Path parent = output.getParent();
+                if (directories.add(parent)) {
+                    PathSafety.resolve(staging, name);
+                    Files.createDirectories(parent);
+                }
                 hashes.put(name, write(zip, entry.getValue(), output, buffer));
             }
         }
@@ -77,7 +83,7 @@ final class SafeZipExtractor {
                 && zip.canReadEntryData(entry), "Unsupported ZIP entry or link");
             String name = entry.getName();
             if (entry.isDirectory()) name = name.substring(0, name.length() - 1);
-            name = plan.prefix + PathSafety.normalizeRelative(name, false);
+            name = PathSafety.normalizeRelative(plan.prefix + name, false);
             require(names.add(PathSafety.key(name)), "Duplicate ZIP entry " + name);
             if (entry.isDirectory()) continue;
             if (entries == null) {
@@ -98,13 +104,18 @@ final class SafeZipExtractor {
         long remaining = entry.getSize();
         try (InputStream input = zip.getInputStream(entry);
              OutputStream out = Files.newOutputStream(output, StandardOpenOption.CREATE_NEW)) {
-            int n;
-            while ((n = input.read(buffer)) != -1) {
+            // The inflater can return a few hundred bytes per read. Batch the disk writes.
+            int n, used = 0;
+            while ((n = input.read(buffer, used, buffer.length - used)) != -1) {
                 require(n <= remaining, "ZIP entry is larger than declared");
                 remaining -= n;
-                md5.update(buffer, 0, n);
-                crc.update(buffer, 0, n);
-                out.write(buffer, 0, n);
+                used += n;
+                if (used == buffer.length || remaining == 0) {
+                    md5.update(buffer, 0, used);
+                    crc.update(buffer, 0, used);
+                    out.write(buffer, 0, used);
+                    used = 0;
+                }
             }
         }
         require(remaining == 0 && crc.getValue() == entry.getCrc(), "Damaged ZIP entry " + entry.getName());
