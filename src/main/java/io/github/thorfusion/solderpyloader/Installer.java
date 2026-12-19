@@ -88,7 +88,7 @@ final class Installer {
                 stage(changed, artifacts, claimed, transaction.content, next, writes);
             }
 
-            Set<String> remove = obsolete(previous, claimed);
+            Set<String> remove = obsolete(previous, next);
             if (manifest.updatePolicy.removeUnlistedModFiles && previous.build != null
                     && next.build != null && !previous.build.equals(next.build)) {
                 mods.findUnlisted(next, claimed, remove);
@@ -214,11 +214,16 @@ final class Installer {
         require(claimed.add(PathSafety.key(name)), "Multiple packages want to install " + name);
     }
 
-    private Set<String> obsolete(InstalledState previous, Set<String> claimed) throws IOException {
+    private Set<String> obsolete(InstalledState previous, InstalledState next) throws IOException {
         Set<String> remove = new LinkedHashSet<>();
+        if (previous.receipts.isEmpty() || previous.receipts.equals(next.receipts)) return remove;
+        Set<String> installed = new HashSet<>();
+        for (Receipt current : next.receipts.values()) {
+            for (String name : current.files) installed.add(paths.fileKey(name));
+        }
         for (Receipt old : previous.receipts.values()) {
             for (String name : old.files) {
-                if (claimed.contains(PathSafety.key(name)) || mods.launcherOwns(old.slug, name)) continue;
+                if (installed.contains(paths.fileKey(name)) || mods.launcherOwns(old.slug, name)) continue;
                 if (matches(paths.output(name), old.hashes.get(name))) remove.add(name);
             }
         }

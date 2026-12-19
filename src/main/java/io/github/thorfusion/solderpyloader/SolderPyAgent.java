@@ -72,6 +72,7 @@ public final class SolderPyAgent {
     private static void add(Set<Path> candidates, String value) {
         if (LoaderConfig.trim(value) == null) return;
         Path path = Paths.get(value).toAbsolutePath().normalize();
+        if (Files.isDirectory(path.resolve("Contents/Home/bin"))) path = path.resolve("Contents/Home");
         if (Files.isDirectory(path.resolve("bin"))) path = path.resolve("bin");
         if (Files.isDirectory(path)) {
             boolean windows = System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("windows");

@@ -18,6 +18,7 @@ import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GraphicsEnvironment;
 import java.awt.GridLayout;
+import java.awt.Image;
 import java.awt.SystemColor;
 import java.net.URL;
 import java.util.Collection;
@@ -55,10 +56,7 @@ final class BootstrapWindow implements AutoCloseable {
         }
         frame = new JFrame("SolderPy Modpack Loader");
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
-        SystemColor caption = SystemColor.activeCaption;
-        boolean dark = caption.getRed() + caption.getGreen() + caption.getBlue() < 3 * 128;
-        URL logo = getClass().getResource(dark ? "/spd.png" : "/spdb.png");
-        if (logo != null) frame.setIconImage(new ImageIcon(logo).getImage());
+        setIcon();
         JPanel body = new JPanel(new BorderLayout(0, 10));
         body.setBorder(BorderFactory.createEmptyBorder(16, 18, 16, 18));
         status = new JLabel("Starting updater");
@@ -80,6 +78,25 @@ final class BootstrapWindow implements AutoCloseable {
         frame.setLocationRelativeTo(null);
         frame.setVisible(true);
         return null;
+    }
+
+    private void setIcon() {
+        SystemColor caption = SystemColor.activeCaption;
+        boolean dark = caption.getRed() + caption.getGreen() + caption.getBlue() < 3 * 128;
+        URL logo = getClass().getResource(dark ? "/spd.png" : "/spdb.png");
+        if (logo == null) return;
+        Image icon = new ImageIcon(logo).getImage();
+        frame.setIconImage(icon);
+        if (!RuntimePaths.MAC) return;
+        // The macOS Dock uses the application icon. Java 8 predates java.awt.Taskbar.
+        try {
+            boolean legacy = "1.8".equals(System.getProperty("java.specification.version"));
+            Class<?> type = Class.forName(legacy ? "com.apple.eawt.Application" : "java.awt.Taskbar");
+            Object dock = type.getMethod(legacy ? "getApplication" : "getTaskbar").invoke(null);
+            type.getMethod(legacy ? "setDockIconImage" : "setIconImage", Image.class).invoke(dock, icon);
+        } catch (ReflectiveOperationException | SecurityException ignored) {
+            // The updater can still run with the default Dock icon.
+        }
     }
 
     void accept(String message) {

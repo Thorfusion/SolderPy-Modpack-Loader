@@ -112,7 +112,7 @@ final class InstallTransaction implements AutoCloseable {
     private Entry entry(String name, String action, Set<String> unique) throws IOException {
         Entry entry = new Entry();
         entry.path = PathSafety.normalizeRelative(name, false);
-        require(unique.add(PathSafety.key(entry.path)), "Conflicting writes to " + name);
+        require(unique.add(paths.fileKey(entry.path)), "Conflicting writes to " + name);
         entry.action = action;
         Path target = paths.output(entry.path);
         entry.existed = Files.isRegularFile(target);
@@ -165,7 +165,7 @@ final class InstallTransaction implements AutoCloseable {
             require(entry != null && ("install".equals(entry.action) || "remove".equals(entry.action)),
                 "Invalid transaction entry");
             entry.path = PathSafety.normalizeRelative(entry.path, false);
-            require(names.add(PathSafety.key(entry.path)), "Duplicate backup entry");
+            require(names.add(paths.fileKey(entry.path)), "Duplicate backup entry");
             paths.output(entry.path);
             if (entry.existed) {
                 Path backup = PathSafety.resolve(work, BACKUP + entry.path);
