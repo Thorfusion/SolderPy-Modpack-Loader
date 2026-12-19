@@ -75,13 +75,17 @@ final class LoaderConfig {
     }
 
     private void validate() {
+        modpack = trim(modpack);
+        build = trim(build);
+        target = option(target);
+        source = source == null ? "hybrid" : option(source);
+        platform = option(platform);
         require(modpack != null && modpack.matches("[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,254}"),
             "Invalid modpack slug");
-        require(build != null && !build.trim().isEmpty() && !build.equals(".") && !build.equals("..")
-            && !build.matches(".*[/\\\\?#\\p{Cntrl}].*"), "Invalid build");
+        require(build != null && !build.equals(".") && !build.equals("..")
+            && build.matches("[^/\\\\?#\\p{Cntrl}]+"), "Invalid build");
         require(Arrays.asList("auto", "server", "client").contains(target), "Invalid target");
         require("hybrid".equals(source) || "solder".equals(source), "Invalid source");
-        platform = trim(platform);
         require(platform == null || Arrays.asList("technic", "modrinth", "curseforge", "prism")
             .contains(platform), "Invalid platform");
         if (launcherOwnedMemberships != null) {
@@ -127,5 +131,10 @@ final class LoaderConfig {
 
     static String trim(String value) {
         return value == null || value.trim().isEmpty() ? null : value.trim();
+    }
+
+    private static String option(String value) {
+        String text = trim(value);
+        return text == null ? null : text.toLowerCase(Locale.ROOT);
     }
 }

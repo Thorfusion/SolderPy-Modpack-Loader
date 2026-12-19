@@ -34,9 +34,7 @@ final class LocalManifestClient implements ManifestSource {
             json = JsonSupport.read(PathSafety.resolve(game, name), JsonSupport.MANIFEST_LIMIT);
         }
         LoaderDistribution.verifyLocal(json, config);
-        BootstrapManifest manifest = JsonSupport.decode(json, BootstrapManifest.class);
-        manifest.validate(config.modpack, config.target, config.source);
-        manifest.applyConfiguredOwnership(config.launcherOwnedMemberships);
+        BootstrapManifest manifest = BootstrapManifest.read(json, config);
         // A pack author can edit a bundled snapshot without changing manifest_hash.
         manifest.manifestHash = Hashes.sha256(JsonSupport.GSON.toJson(json).getBytes(StandardCharsets.UTF_8));
         return manifest;

@@ -1,5 +1,6 @@
 package io.github.thorfusion.solderpyloader;
 
+import com.google.gson.JsonObject;
 import com.google.gson.annotations.SerializedName;
 
 import java.util.ArrayList;
@@ -151,6 +152,15 @@ final class BootstrapManifest {
         String provider, url;
     }
 
+    static BootstrapManifest read(JsonObject json, LoaderConfig config) {
+        // An explicit empty list removes packages. A missing list is a broken response.
+        require(json.has("packages") && json.get("packages").isJsonArray(), "Missing package list");
+        BootstrapManifest manifest = JsonSupport.decode(json, BootstrapManifest.class);
+        manifest.validate(config.modpack, config.target, config.source);
+        manifest.applyConfiguredOwnership(config.launcherOwnedMemberships);
+        return manifest;
+    }
+
     void validate(String expectedModpack, String expectedTarget, String expectedSource) {
         require("solder.py/bootstrap".equals(schema) && schemaVersion == 1, "Unsupported bootstrap schema");
         if (source == null) source = "hybrid";
@@ -178,6 +188,9 @@ final class BootstrapManifest {
             if (item.installOwner == null) item.owner(item.bootstrapManaged ? "loader" : "ignored");
             require(Arrays.asList("loader", "launcher", "ignored").contains(item.installOwner),
                 "Unknown package owner for " + item.name);
+            item.bootstrapManaged = item.loaderOwned();
+            require(!item.launcherOwned() || item.selection.groupKey == null,
+                "Launcher package cannot belong to an optional group " + item.name);
             if (item.loaderOwned() || item.launcherOwned()) {
                 require(item.download != null, "No download for " + item.name);
                 item.download.validate(item.name);

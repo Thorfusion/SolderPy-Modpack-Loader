@@ -60,8 +60,7 @@ final class BootstrapClient implements ManifestSource {
 
     private BootstrapManifest parse(JsonObject json, boolean fallback) {
         ManifestVerifier.verify(json, config.manifestVerification);
-        BootstrapManifest manifest = JsonSupport.decode(json, BootstrapManifest.class);
-        manifest.validate(config.modpack, config.target, config.source);
+        BootstrapManifest manifest = BootstrapManifest.read(json, config);
         require(manifest.manifestHash != null && manifest.manifestHash.matches("[a-fA-F0-9]{64}"),
             "Invalid manifest hash");
         if (!"latest".equals(config.build) && !"recommended".equals(config.build)) {
@@ -71,7 +70,6 @@ final class BootstrapClient implements ManifestSource {
             require(canRetryTechnic() && manifest.applyTechnicZipFallback(),
                 "HTTP 422. No required ZIP-only mod in the signed Technic build");
         }
-        manifest.applyConfiguredOwnership(config.launcherOwnedMemberships);
         return manifest;
     }
 
