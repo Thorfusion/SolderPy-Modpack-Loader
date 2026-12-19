@@ -18,6 +18,7 @@ import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GraphicsEnvironment;
 import java.awt.GridLayout;
+import java.awt.SystemColor;
 import java.net.URL;
 import java.util.Collection;
 import java.util.Collections;
@@ -54,7 +55,9 @@ final class BootstrapWindow implements AutoCloseable {
         }
         frame = new JFrame("SolderPy Modpack Loader");
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
-        URL logo = getClass().getResource("/solderpy-loader-logo.png");
+        SystemColor caption = SystemColor.activeCaption;
+        boolean dark = caption.getRed() + caption.getGreen() + caption.getBlue() < 3 * 128;
+        URL logo = getClass().getResource(dark ? "/spd.png" : "/spdb.png");
         if (logo != null) frame.setIconImage(new ImageIcon(logo).getImage());
         JPanel body = new JPanel(new BorderLayout(0, 10));
         body.setBorder(BorderFactory.createEmptyBorder(16, 18, 16, 18));

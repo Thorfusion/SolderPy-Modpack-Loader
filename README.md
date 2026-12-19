@@ -1,4 +1,7 @@
-<img src="assets/solderpy-loader-logo.png" width="120" alt="SolderPy Modpack Loader">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/spd.png">
+  <img src="assets/spdb.png" width="100" alt="SolderPy Modpack Loader">
+</picture>
 
 # SolderPy Modpack Loader
 

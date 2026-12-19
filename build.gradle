@@ -53,7 +53,7 @@ tasks.withType(Jar).configureEach {
         'SolderPy-Distribution': name == 'fileOnlyJar' ? 'file-only' : 'universal'
     )
     from(['LICENSE', 'THIRD-PARTY-NOTICES.md']) { into 'META-INF' }
-    from 'assets/solderpy-loader-logo.png'
+    from 'assets/spd.png', 'assets/spdb.png'
 }
 
 tasks.withType(ShadowJar).configureEach {
