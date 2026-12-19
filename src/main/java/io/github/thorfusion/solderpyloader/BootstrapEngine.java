@@ -12,16 +12,15 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.function.Consumer;
 
 import static io.github.thorfusion.solderpyloader.LoaderException.require;
 
 final class BootstrapEngine {
     private final RuntimePaths paths;
     private final LoaderConfig config;
-    private final Consumer<String> status;
+    private final BootstrapWindow status;
 
-    BootstrapEngine(RuntimePaths paths, LoaderConfig config, Consumer<String> status) {
+    BootstrapEngine(RuntimePaths paths, LoaderConfig config, BootstrapWindow status) {
         this.paths = paths;
         this.config = config;
         this.status = status;
@@ -90,14 +89,17 @@ final class BootstrapEngine {
         Collection<Long> defaults = manifest.selectionPolicy.defaultMemberships;
         if ("server".equals(config.target)) return defaults;
         if (previous.matches(config) && canReuse(manifest, previous)) return previous.selectedMemberships;
-        if (!previous.matchesSelectionContext(config)) return defaults;
-        Collection<Long> restored = SelectionResolver.restore(manifest, previous);
-        try {
-            SelectionResolver.resolve(manifest, restored);
-            return restored;
-        } catch (LoaderException invalidChoices) {
-            return defaults;
+        Collection<Long> initial = defaults;
+        if (previous.matchesSelectionContext(config)) {
+            try {
+                Collection<Long> restored = SelectionResolver.restore(manifest, previous);
+                SelectionResolver.resolve(manifest, restored);
+                initial = restored;
+            } catch (LoaderException invalidChoices) {
+                status.accept("The previous selection no longer fits this build. Using pack defaults.");
+            }
         }
+        return status.choose(manifest, initial);
     }
 
     static boolean sameManifest(InstalledState state, BootstrapManifest manifest) {

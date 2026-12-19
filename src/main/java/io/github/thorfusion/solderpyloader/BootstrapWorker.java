@@ -7,6 +7,8 @@ public final class BootstrapWorker {
     public static void main(String[] args) {
         RuntimePaths paths = RuntimePaths.locate(BootstrapWorker.class);
         Path data = null;
+        BootstrapWindow window = null;
+        int code = 0;
         try {
             data = PathSafety.resolve(paths.game, RuntimePaths.DATA);
             Files.createDirectories(data);
@@ -14,12 +16,19 @@ public final class BootstrapWorker {
             LoaderConfig config = LoaderConfig.load(PathSafety.resolve(paths.game, LoaderConfig.FILE));
             if (!config.enabled) return;
             config.resolveTarget(args.length == 1 ? args[0] : null);
-            new BootstrapEngine(paths, config, message -> System.out.println("[SolderPy] " + message)).run();
+            window = new BootstrapWindow("client".equals(config.target));
+            new BootstrapEngine(paths, config, window).run();
+        } catch (OptionalSelectionScreen.Cancelled cancel) {
+            code = 2;
         } catch (Exception error) {
             String message = FailureReport.describe(error);
             System.err.println("[SolderPy] " + message);
             if (data != null) FailureReport.write(data, message);
-            System.exit(1);
+            if (window != null) window.error(message);
+            code = 1;
+        } finally {
+            if (window != null) window.close();
         }
+        if (code != 0) System.exit(code);
     }
 }
