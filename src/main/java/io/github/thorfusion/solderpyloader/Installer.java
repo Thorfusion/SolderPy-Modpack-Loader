@@ -60,21 +60,19 @@ final class Installer {
         Set<String> claimed = new HashSet<>();
         for (Package item : selected) {
             Download file = item.download;
-            if (file.jar()) paths.output(file.path);
-            file.validate(item.name);
-            Receipt old = previous.receipts.get(item.name);
-            if (installed(item, old)) {
-                claim(claimed, item, old.files);
-                next.receipts.put(item.name, old);
-            } else if (file.jar() && matches(paths.output(file.path), file.md5)
-                    && (file.filesize == null || file.filesize == Files.size(paths.game.resolve(file.path)))) {
-                claim(claimed, item, Collections.singleton(file.path));
-                Receipt adopted = receipt(item, Collections.singletonMap(file.path, file.md5));
-                adopted.fileMetadata.put(file.path, FileMetadata.read(paths.output(file.path), file.path));
-                next.receipts.put(item.name, adopted);
-            } else {
-                changed.add(item);
+            Receipt current = previous.receipts.get(item.name);
+            if (!installed(item, current)) {
+                Path jar = file.jar() ? paths.output(file.path) : null;
+                if (jar == null || !matches(jar, file.md5)
+                        || (file.filesize != null && file.filesize != Files.size(jar))) {
+                    changed.add(item);
+                    continue;
+                }
+                current = receipt(item, Collections.singletonMap(file.path, file.md5));
+                current.fileMetadata.put(file.path, FileMetadata.read(jar, file.path));
             }
+            claim(claimed, item, current.files);
+            next.receipts.put(item.name, current);
         }
 
         Path cache = PathSafety.resolve(paths.game, RuntimePaths.DATA + "/cache/downloads");
@@ -119,9 +117,9 @@ final class Installer {
     }
 
     private Map<String, Path> download(List<Package> changed, DownloadManager downloads) throws IOException {
-        DiskSpace.check(paths.dataDirectory(), downloads.additionalBytesRequired(changed), "download packages");
         Map<String, Package> unique = new LinkedHashMap<>();
         for (Package item : changed) unique.putIfAbsent(item.download.md5, item);
+        DiskSpace.check(paths.dataDirectory(), downloads.additionalBytesRequired(unique.values()), "download packages");
         Map<String, Path> files = new ConcurrentHashMap<>();
         status.downloads(unique.size(), files::size, downloads.received::sum);
         try {

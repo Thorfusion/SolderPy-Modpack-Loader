@@ -44,10 +44,8 @@ final class DownloadManager {
 
     long additionalBytesRequired(Collection<Package> items) {
         long total = 0;
-        Set<String> counted = new HashSet<>();
         for (Package item : items) {
             Download file = item.download;
-            if (!counted.add(file.md5)) continue;
             long size = file.filesize == null ? limit : file.filesize;
             try {
                 Path artifact = PathSafety.resolve(cache, file.md5 + ".artifact");
