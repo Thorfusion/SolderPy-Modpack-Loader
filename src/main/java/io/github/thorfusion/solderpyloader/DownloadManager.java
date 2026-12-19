@@ -58,7 +58,7 @@ final class DownloadManager {
         return total;
     }
 
-    Path download(Package item) throws IOException {
+    Path download(Package item, PackageProgress progress) throws IOException {
         Download file = item.download;
         file.validate(item.name);
         require(file.filesize == null || file.filesize <= limit, item.label() + " exceeds the download limit");
@@ -67,7 +67,7 @@ final class DownloadManager {
         if (Files.isRegularFile(artifact)) {
             long size = Files.size(artifact);
             if (size <= limit && (file.filesize == null || size == file.filesize)
-                && file.md5.equals(Hashes.md5(artifact))) return artifact;
+                && verified(artifact, file, progress)) return artifact;
             Files.delete(artifact);
         }
 
@@ -96,8 +96,8 @@ final class DownloadManager {
             for (int attempt = 1; attempt <= attempts; attempt++) {
                 if (attempt > 1) backoff(attempt);
                 try {
-                    transfer(uri, file, partial);
-                    if (!file.md5.equals(Hashes.md5(partial))) {
+                    transfer(uri, file, partial, progress);
+                    if (!verified(partial, file, progress)) {
                         Files.delete(partial);
                         throw new LoaderException("MD5 mismatch");
                     }
@@ -112,13 +112,20 @@ final class DownloadManager {
         throw new DownloadFailure("Download failed for " + item.label() + " from " + reason);
     }
 
-    private void transfer(URI uri, Download file, Path partial) throws IOException {
-        long expected = file.filesize == null ? limit : file.filesize;
+    private static boolean verified(Path path, Download file, PackageProgress progress) throws IOException {
+        PackageProgress.Step step = progress.verify(file.filesize == null ? Files.size(path) : file.filesize);
+        return file.md5.equals(Hashes.md5(path, n -> step.done += n));
+    }
+
+    private void transfer(URI uri, Download file, Path partial, PackageProgress progress) throws IOException {
+        long total = file.filesize == null ? -1 : file.filesize;
+        long expected = total < 0 ? limit : total;
         long offset = Files.exists(partial) ? Files.size(partial) : 0;
         if (offset >= expected) {
             Files.deleteIfExists(partial);
             offset = 0;
         }
+        progress.download(total, offset);
         HttpURLConnection connection = connect(uri, offset);
         try {
             int status = connection.getResponseCode();
@@ -127,17 +134,22 @@ final class DownloadManager {
             } else if (status == 206 || status == 416) {
                 String header = connection.getHeaderField("Content-Range");
                 Matcher range = RANGE.matcher(header == null ? "" : header);
-                if (status == 416 || offset == 0 || !range.matches() || !String.valueOf(offset).equals(range.group(1))
-                        || (file.filesize != null && !file.filesize.toString().equals(range.group(3)))) {
+                long size = range.matches() ? rangeSize(range.group(3)) : -1;
+                if (status == 416 || offset == 0 || size <= offset || size > limit
+                        || !String.valueOf(offset).equals(range.group(1)) || (total >= 0 && total != size)) {
                     Files.deleteIfExists(partial);
                     throw new LoaderException("Invalid download range");
                 }
+                total = size;
+                expected = size;
             } else {
                 throw new LoaderException("HTTP " + status);
             }
 
             long length = connection.getContentLengthLong();
             require(length < 0 || length <= expected - offset, "Download is larger than expected");
+            if (total < 0 && length >= 0) total = offset + length;
+            PackageProgress.Step step = progress.download(total, offset);
             long written = offset;
             try (InputStream input = connection.getInputStream();
                  OutputStream output = Files.newOutputStream(partial, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
@@ -148,6 +160,7 @@ final class DownloadManager {
                     require(n <= expected - written, "Download exceeded the size limit");
                     output.write(buffer, 0, n);
                     written += n;
+                    step.done = written;
                     received.add(n);
                 }
             }
@@ -156,6 +169,14 @@ final class DownloadManager {
         } catch (LoaderException | IOException e) {
             connection.disconnect();
             throw e;
+        }
+    }
+
+    private static long rangeSize(String value) {
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException e) {
+            return -1;
         }
     }
 

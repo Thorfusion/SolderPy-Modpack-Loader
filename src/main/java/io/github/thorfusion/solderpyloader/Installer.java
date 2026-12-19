@@ -23,6 +23,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.IntSupplier;
+import java.util.function.LongSupplier;
 
 import static io.github.thorfusion.solderpyloader.LoaderException.require;
 
@@ -58,7 +60,9 @@ final class Installer {
         mods.verify(manifest.packages, previous, next);
         List<Package> changed = new ArrayList<>();
         Set<String> claimed = new HashSet<>();
+        int checked = 0;
         for (Package item : selected) {
+            status.count("Checking " + item.label(), checked++, selected.size(), "packages checked");
             Download file = item.download;
             Receipt current = previous.receipts.get(item.name);
             if (!installed(item, current)) {
@@ -89,9 +93,12 @@ final class Installer {
                     && next.build != null && !previous.build.equals(next.build)) {
                 mods.findUnlisted(next, claimed, remove);
             }
-            status.accept("Installing " + writes.size() + (writes.size() == 1 ? " file" : " files")
-                + ", removing " + remove.size());
-            transaction.commit(writes, remove, next);
+            String message = "Installing " + writes.size() + (writes.size() == 1 ? " file" : " files")
+                + ", removing " + remove.size();
+            status.accept(message);
+            int changes = writes.size() + remove.size();
+            transaction.commit(writes, remove, next,
+                done -> status.count("Applying modpack changes", done, changes, "files updated"));
         }
         try {
             downloads.prune(selected);
@@ -105,6 +112,8 @@ final class Installer {
         if (item.download.jar() && (!Collections.singletonList(item.download.path).equals(receipt.files)
             || !item.download.md5.equalsIgnoreCase(receipt.hashes.get(item.download.path)))) return false;
         boolean enforce = item.enforcesOnLaunch();
+        String title = "Checking " + item.label();
+        int checked = 0;
         for (String name : receipt.files) {
             Path file = paths.output(name);
             if (enforce) {
@@ -115,6 +124,8 @@ final class Installer {
                     receipt.fileMetadata.put(name, info);
                 }
             }
+            if (receipt.files.size() > 1) status.count(title, ++checked, receipt.files.size(),
+                enforce ? "files checked" : "paths checked");
         }
         return true;
     }
@@ -124,62 +135,64 @@ final class Installer {
         for (Package item : changed) unique.putIfAbsent(item.download.md5, item);
         DiskSpace.check(paths.dataDirectory(), downloads.additionalBytesRequired(unique.values()), "download packages");
         Map<String, Path> files = new ConcurrentHashMap<>();
-        status.downloads(unique.size(), files::size, downloads.received::sum);
-        try {
-            parallel(unique.values(), limits.maxConcurrentDownloads, item -> {
-                status.accept("Downloading " + item.label());
-                files.put(item.download.md5, downloads.download(item));
-            });
-        } finally {
-            status.downloadsFinished();
-        }
+        parallel(unique.values(), limits.maxConcurrentDownloads, files::size, downloads.received::sum,
+            (item, progress) -> files.put(item.download.md5, downloads.download(item, progress)));
         return files;
     }
 
     private void stage(List<Package> changed, Map<String, Path> artifacts, Set<String> claimed,
                        Path content, InstalledState next, Set<String> writes) throws IOException {
         long bytes = 0;
+        int files = 0;
         Map<Package, SafeZipExtractor.Prepared> archives = new LinkedHashMap<>();
         for (Package item : changed) {
             Download file = item.download;
             Path artifact = artifacts.get(file.md5);
             long size = Files.size(artifact);
             require(file.filesize == null || file.filesize == size, "Wrong file size for " + item.label());
+            String title = "Checking " + item.label();
             Collection<String> names;
             if (file.jar()) {
                 names = Collections.singleton(file.path);
             } else {
-                status.accept("Checking " + item.label());
+                status.accept(title);
                 SafeZipExtractor.Prepared plan = zip.prepare(artifact, file.extractTo);
                 archives.put(item, plan);
                 size = plan.expandedBytes;
                 names = plan.files.keySet();
             }
             bytes = DiskSpace.add(bytes, size);
+            files += names.size();
+            int inspected = 0;
             for (String name : names) {
                 Path output = paths.output(name);
                 claim(claimed, item, name);
                 if (Files.exists(output)) bytes = DiskSpace.add(bytes, Files.size(output));
+                if (names.size() > 1) status.count(title, ++inspected, names.size(), "archive paths checked");
             }
         }
         DiskSpace.check(content, bytes, "stage packages and back up existing files");
 
         Map<Package, Receipt> staged = new ConcurrentHashMap<>();
-        parallel(changed, limits.maxConcurrentExtractions, item -> {
+        parallel(changed, limits.maxConcurrentExtractions, staged::size, null, (item, progress) -> {
             Download file = item.download;
             Map<String, String> hashes;
             if (file.jar()) {
+                progress.copy();
                 Path output = PathSafety.resolve(content, file.path);
                 Files.createDirectories(output.getParent());
                 Files.copy(artifacts.get(file.md5), output);
                 hashes = Collections.singletonMap(file.path, file.md5);
             } else {
-                status.accept("Extracting " + item.label());
-                hashes = zip.extract(archives.get(item), content);
+                SafeZipExtractor.Prepared archive = archives.get(item);
+                PackageProgress.Step step = progress.extract(archive.files.size());
+                hashes = zip.extract(archive, content, count -> step.done = count);
             }
             staged.put(item, receipt(item, hashes));
         });
 
+        status.accept("Checking prepared files");
+        int checked = 0;
         for (Package item : changed) {
             Receipt receipt = staged.get(item);
             for (String name : receipt.files) {
@@ -189,6 +202,7 @@ final class Installer {
                     file = content.resolve(name);
                 }
                 receipt.fileMetadata.put(name, FileMetadata.read(file, name));
+                status.count("Checking prepared files", ++checked, files, "files checked");
             }
             next.receipts.put(item.name, receipt);
         }
@@ -221,19 +235,22 @@ final class Installer {
     }
 
     private interface Task {
-        void run(Package item) throws IOException;
+        void run(Package item, PackageProgress progress) throws IOException;
     }
 
-    private static void parallel(Collection<Package> items, int limit, Task task) throws IOException {
-        if (limit == 1 || items.size() < 2) {
-            for (Package item : items) task.run(item);
-            return;
-        }
-        ExecutorService pool = Executors.newFixedThreadPool(Math.min(items.size(), limit));
+    private void parallel(Collection<Package> items, int limit, IntSupplier completed,
+                          LongSupplier received, Task task) throws IOException {
+        int workers = Math.min(items.size(), limit);
+        status.begin(items.size(), workers, completed, received);
+        ExecutorService pool = workers > 1 ? Executors.newFixedThreadPool(workers) : null;
         try {
+            if (pool == null) {
+                for (Package item : items) run(item, task);
+                return;
+            }
             List<Callable<Void>> jobs = new ArrayList<>();
             for (Package item : items) jobs.add(() -> {
-                task.run(item);
+                run(item, task);
                 return null;
             });
             for (Future<Void> job : pool.invokeAll(jobs)) job.get();
@@ -246,7 +263,14 @@ final class Installer {
             if (cause instanceof IOException) throw (IOException) cause;
             throw new LoaderException("Package installation failed", cause);
         } finally {
-            pool.shutdownNow();
+            if (pool != null) pool.shutdownNow();
+            status.finish();
         }
+    }
+
+    private void run(Package item, Task task) throws IOException {
+        PackageProgress progress = status.start(item);
+        task.run(item, progress);
+        progress.complete = true;
     }
 }

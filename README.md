@@ -101,6 +101,13 @@ uses its new default. You can restore defaults or cancel before installing.
 Servers use the manifest defaults. Headless clients reuse compatible choices.
 Required dependencies are resolved even when the launcher owns one of the mods.
 
+## Update progress
+
+The client shows the size and speed of each download. The overall count goes
+up when a download passes its MD5 check. Identical downloads count once.
+For ZIPs, the loader counts files as it extracts and checks them, then shows
+how many changes it has applied to the game directory.
+
 ## Keeping local changes
 
 - Set `enforce` to false on editable packages in solder.py. Local edits and

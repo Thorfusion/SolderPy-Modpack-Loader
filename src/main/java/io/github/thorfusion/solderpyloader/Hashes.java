@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.function.LongConsumer;
 
 final class Hashes {
     private static final String HEX = "0123456789abcdef";
@@ -19,11 +20,18 @@ final class Hashes {
     }
 
     static String md5(Path file) throws IOException {
+        return md5(file, null);
+    }
+
+    static String md5(Path file, LongConsumer progress) throws IOException {
         MessageDigest md5 = digest("MD5");
         try (InputStream input = Files.newInputStream(file)) {
             byte[] buffer = new byte[65536];
             int n;
-            while ((n = input.read(buffer)) != -1) md5.update(buffer, 0, n);
+            while ((n = input.read(buffer)) != -1) {
+                md5.update(buffer, 0, n);
+                if (progress != null) progress.accept(n);
+            }
         }
         return hex(md5.digest());
     }

@@ -15,6 +15,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntConsumer;
 import java.util.zip.CRC32;
 
 import static io.github.thorfusion.solderpyloader.LoaderException.require;
@@ -49,7 +50,7 @@ final class SafeZipExtractor {
         return plan;
     }
 
-    Map<String, String> extract(Prepared plan, Path staging) throws IOException {
+    Map<String, String> extract(Prepared plan, Path staging, IntConsumer progress) throws IOException {
         Map<String, String> hashes = new LinkedHashMap<>();
         Set<Path> directories = new HashSet<>();
         byte[] buffer = new byte[65536];
@@ -67,6 +68,7 @@ final class SafeZipExtractor {
                     Files.createDirectories(parent);
                 }
                 hashes.put(name, write(zip, entry.getValue(), output, buffer));
+                progress.accept(hashes.size());
             }
         }
         return hashes;

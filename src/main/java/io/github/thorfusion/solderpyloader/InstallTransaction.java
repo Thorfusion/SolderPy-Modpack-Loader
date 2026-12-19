@@ -18,6 +18,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.IntConsumer;
 
 import static io.github.thorfusion.solderpyloader.LoaderException.require;
 
@@ -65,7 +66,8 @@ final class InstallTransaction implements AutoCloseable {
         }
     }
 
-    void commit(Collection<String> installs, Collection<String> removals, InstalledState next) throws IOException {
+    void commit(Collection<String> installs, Collection<String> removals, InstalledState next,
+                IntConsumer progress) throws IOException {
         Journal journal = new Journal();
         Path state = PathSafety.resolve(paths.dataDirectory(), InstalledState.FILE);
         journal.stateExisted = Files.isRegularFile(state);
@@ -91,6 +93,7 @@ final class InstallTransaction implements AutoCloseable {
 
         // From here until commit.complete, a restart must restore both files and state.
         sync(Files.createFile(work.resolve(READY)));
+        int applied = 0;
         for (Entry entry : journal.entries) {
             Path target = paths.output(entry.path);
             if ("remove".equals(entry.action)) {
@@ -100,6 +103,7 @@ final class InstallTransaction implements AutoCloseable {
                 sync(staged);
                 replace(staged, target);
             }
+            progress.accept(++applied);
         }
         replace(work.resolve(InstalledState.FILE), state);
         sync(Files.createFile(work.resolve(DONE)));
