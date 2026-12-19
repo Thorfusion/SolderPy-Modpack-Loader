@@ -19,6 +19,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -34,6 +35,7 @@ final class DownloadManager {
     private static final Pattern RANGE = Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)");
     private final long limit;
     private final Path cache;
+    final LongAdder received = new LongAdder();
 
     DownloadManager(long limit, Path cache) {
         this.limit = limit;
@@ -148,6 +150,7 @@ final class DownloadManager {
                     require(n <= expected - written, "Download exceeded the size limit");
                     output.write(buffer, 0, n);
                     written += n;
+                    received.add(n);
                 }
             }
             require((length < 0 || written - offset == length) && (file.filesize == null || written == expected),

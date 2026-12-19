@@ -10,6 +10,7 @@ import javax.swing.JProgressBar;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 import javax.swing.UIManager;
 import java.awt.BorderLayout;
 import java.awt.Component;
@@ -23,11 +24,15 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
-import java.util.function.Consumer;
+import java.util.function.IntSupplier;
+import java.util.function.LongSupplier;
 
-final class BootstrapWindow implements AutoCloseable, Consumer<String> {
+final class BootstrapWindow implements AutoCloseable {
     private JFrame frame;
     private JLabel status;
+    private JProgressBar progress;
+    private Timer timer;
+    private long lastTime, lastBytes;
 
     BootstrapWindow(boolean client) {
         if (client && !GraphicsEnvironment.isHeadless()) onEdt(this::open);
@@ -55,9 +60,9 @@ final class BootstrapWindow implements AutoCloseable, Consumer<String> {
         status = new JLabel("Starting updater");
         status.putClientProperty("html.disable", true);
         body.add(status, BorderLayout.CENTER);
-        JProgressBar progress = new JProgressBar();
+        progress = new JProgressBar();
         progress.setIndeterminate(true);
-        progress.setPreferredSize(new Dimension(480, 14));
+        progress.setPreferredSize(new Dimension(480, 24));
         body.add(progress, BorderLayout.SOUTH);
         frame.setContentPane(body);
         frame.pack();
@@ -66,10 +71,40 @@ final class BootstrapWindow implements AutoCloseable, Consumer<String> {
         return null;
     }
 
-    @Override
-    public void accept(String message) {
+    void accept(String message) {
         System.out.println("[SolderPy] " + message);
         if (frame != null) SwingUtilities.invokeLater(() -> status.setText(message));
+    }
+
+    void downloads(int total, IntSupplier completed, LongSupplier received) {
+        if (frame == null) return;
+        SwingUtilities.invokeLater(() -> {
+            progress.setIndeterminate(false);
+            progress.setMaximum(total);
+            progress.setStringPainted(true);
+            lastTime = System.nanoTime();
+            lastBytes = 0;
+            timer = new Timer(500, event -> {
+                long now = System.nanoTime();
+                long bytes = received.getAsLong();
+                long rate = (long) ((bytes - lastBytes) * 1e9 / (now - lastTime));
+                progress.setValue(completed.getAsInt());
+                progress.setString(progress.getValue() + " / " + total + " packages    "
+                    + DiskSpace.size(bytes) + "    " + DiskSpace.size(rate) + "/s");
+                lastTime = now;
+                lastBytes = bytes;
+            });
+            timer.start();
+        });
+    }
+
+    void downloadsFinished() {
+        if (frame == null) return;
+        SwingUtilities.invokeLater(() -> {
+            timer.stop();
+            progress.setStringPainted(false);
+            progress.setIndeterminate(true);
+        });
     }
 
     Collection<Long> choose(BootstrapManifest manifest, Collection<Long> initial) {

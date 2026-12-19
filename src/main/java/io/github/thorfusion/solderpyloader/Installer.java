@@ -23,7 +23,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.function.Consumer;
 
 import static io.github.thorfusion.solderpyloader.LoaderException.require;
 
@@ -32,11 +31,11 @@ final class Installer {
     private final BootstrapManifest manifest;
     private final LoaderConfig.Limits limits;
     private final boolean alwaysHash;
-    private final Consumer<String> status;
+    private final BootstrapWindow status;
     private final ModFiles mods;
     private final SafeZipExtractor zip;
 
-    Installer(RuntimePaths paths, LoaderConfig config, BootstrapManifest manifest, Consumer<String> status) {
+    Installer(RuntimePaths paths, LoaderConfig config, BootstrapManifest manifest, BootstrapWindow status) {
         this.paths = paths;
         this.manifest = manifest;
         this.status = status;
@@ -92,7 +91,8 @@ final class Installer {
                     && next.build != null && !previous.build.equals(next.build)) {
                 mods.findUnlisted(next, claimed, remove);
             }
-            status.accept("Installing " + writes.size() + " files, removing " + remove.size());
+            status.accept("Installing " + writes.size() + (writes.size() == 1 ? " file" : " files")
+                + ", removing " + remove.size());
             transaction.commit(writes, remove, next);
         }
         try {
@@ -123,10 +123,15 @@ final class Installer {
         Map<String, Package> unique = new LinkedHashMap<>();
         for (Package item : changed) unique.putIfAbsent(item.download.md5, item);
         Map<String, Path> files = new ConcurrentHashMap<>();
-        parallel(unique.values(), limits.maxConcurrentDownloads, item -> {
-            status.accept("Downloading " + item.label());
-            files.put(item.download.md5, downloads.download(item));
-        });
+        status.downloads(unique.size(), files::size, downloads.received::sum);
+        try {
+            parallel(unique.values(), limits.maxConcurrentDownloads, item -> {
+                status.accept("Downloading " + item.label());
+                files.put(item.download.md5, downloads.download(item));
+            });
+        } finally {
+            status.downloadsFinished();
+        }
         return files;
     }
 
