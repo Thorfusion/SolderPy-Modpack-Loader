@@ -1,0 +1,81 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+
+plugins {
+    id 'java'
+    id 'com.gradleup.shadow' version '9.6.1'
+}
+
+group = 'com.thorfusion'
+def buildNumber = System.getenv('BUILD_VER')?.trim()
+version = buildNumber ? "$mod_version-$buildNumber" : mod_version
+
+repositories {
+    mavenCentral()
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+tasks.withType(JavaCompile).configureEach {
+    options.release = 8
+    options.encoding = 'UTF-8'
+}
+
+sourceSets {
+    main.java.srcDir 'src/universal/java'
+    localLoader {
+        java.srcDir 'src/fileOnly/java'
+        java.srcDir 'src/main/java'
+        resources.srcDir 'src/main/resources'
+    }
+}
+
+configurations {
+    localLoaderImplementation.extendsFrom implementation
+    localLoaderCompileOnly.extendsFrom compileOnly
+}
+
+dependencies {
+    compileOnly 'com.juanmuscaria:relauncher-core:1.1.1'
+    implementation 'com.google.code.gson:gson:2.11.0'
+    implementation 'org.apache.commons:commons-compress:1.28.0'
+    implementation 'commons-io:commons-io:2.20.0'
+}
+
+jar {
+    archiveClassifier = 'thin'
+}
+
+tasks.withType(Jar).configureEach {
+    manifest.attributes(
+        'Implementation-Title': 'SolderPy Modpack Loader',
+        'Implementation-Version': project.version,
+        'SolderPy-Distribution': name == 'fileOnlyJar' ? 'file-only' : 'universal'
+    )
+    from(['LICENSE', 'THIRD-PARTY-NOTICES.md']) { into 'META-INF' }
+    from('assets/solderpy-loader-logo.png') {
+        into 'assets/solderpyloader'
+        rename { 'icon.png' }
+    }
+}
+
+tasks.withType(ShadowJar).configureEach {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    def prefix = 'io.github.thorfusion.solderpyloader.internal'
+    relocate 'com.google.gson', prefix + '.gson'
+    ['compress', 'io', 'lang3', 'codec'].each {
+        relocate "org.apache.commons.$it", prefix + '.' + it
+    }
+    exclude 'META-INF/NOTICE', 'META-INF/NOTICE.txt'
+}
+
+shadowJar {
+    archiveClassifier = ''
+}
+
+tasks.register('fileOnlyJar', ShadowJar) {
+    group = 'build'
+    archiveClassifier = 'file-only'
+    from sourceSets.localLoader.output
+    configurations = [project.configurations.localLoaderRuntimeClasspath]
+}
+
+assemble.dependsOn shadowJar, fileOnlyJar
